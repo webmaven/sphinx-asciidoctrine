@@ -1,17 +1,17 @@
-from typing import Any
+from typing import Any, ClassVar
 
 from docutils.parsers import Parser as DocutilsParser
 from docutils.parsers.rst import Parser as RstParser
 
 
-class Parser(DocutilsParser):  # type: ignore[misc]
+class Parser(DocutilsParser):
     """
     Docutils/Sphinx-compliant AsciiDoc parser class for docstrings.
     Translates raw AsciiDoc text to reStructuredText (reST) and delegates parsing
     to Docutils' built-in reStructuredText parser.
     """
 
-    supported: tuple[str, ...] = ("asciidoc", "adoc")
+    supported: ClassVar[tuple[str, ...]] = ("asciidoc", "adoc")
 
     def parse(self, inputstring: str, document: Any) -> None:
         try:

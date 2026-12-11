@@ -1,8 +1,8 @@
 import os
 from typing import Any, ClassVar, Dict, List
 
+from asciidoctrine import parse_to_ast
 from asciidoctrine.docutils_backend import DocutilsRenderer
-from asciidoctrine.lark_parser import parse_to_ast
 from docutils import nodes
 from sphinx.errors import ExtensionError
 from sphinx.parsers import Parser as SphinxParser
