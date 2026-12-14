@@ -1,13 +1,21 @@
+from __future__ import annotations
+
 import os
-from typing import Any, ClassVar, Dict, List
+from typing import Any, ClassVar
 
 from asciidoctrine import parse_to_ast
 from asciidoctrine.docutils_backend import DocutilsRenderer
 from docutils import nodes
 from sphinx.errors import ExtensionError
 from sphinx.parsers import Parser as SphinxParser
+from sphinx.util import logging as sphinx_logging
+
+from sphinx_asciidoctrine.parser import translate_docstring_to_rest
 
 __version__ = "0.1.0a2"
+__all__ = ["AsciiDocParser", "process_docstring", "setup", "__version__"]
+
+logger = sphinx_logging.getLogger(__name__)
 
 
 class AsciiDocParser(SphinxParser):
@@ -29,6 +37,7 @@ class AsciiDocParser(SphinxParser):
             renderer = DocutilsRenderer(document)
             renderer.visit(ast)
         except Exception as e:
+            logger.warning("AsciiDoc Parse Error: %s", e, location=source_path)
             error = nodes.error("", nodes.paragraph("", f"AsciiDoc Parse Error: {e}"))
             document += error
 
@@ -39,7 +48,7 @@ def process_docstring(
     name: str,
     obj: Any,
     options: Any,
-    lines: List[str],
+    lines: list[str],
 ) -> None:
     """
     Hook connected to Sphinx's 'autodoc-process-docstring' event.
@@ -50,24 +59,16 @@ def process_docstring(
         return
 
     docstring_text = "\n".join(lines)
-    try:
-        import asciidocstring
-
-        parsed_doc = asciidocstring.parse(docstring_text)
-        rest_text = parsed_doc.to_rest()
-
-        # Modify lines in-place
-        lines[:] = rest_text.splitlines()
-    except ImportError:
-        # If asciidocstring is not installed, leave docstring alone
-        pass
-    except Exception as e:
-        # If parsing or translation fails, append the error context so the user can debug
+    rest_text, err = translate_docstring_to_rest(docstring_text, location=name)
+    if err is not None:
         lines.append("")
-        lines.append(f".. error:: AsciiDoc Docstring Error: {e}")
+        lines.append(f".. error:: AsciiDoc Docstring Error: {err}")
+        return
+
+    lines[:] = rest_text.splitlines()
 
 
-def setup(app: Any) -> Dict[str, Any]:
+def setup(app: Any) -> dict[str, Any]:
     """
     Standard Sphinx extension setup function.
     Registers source suffixes and the custom AsciiDoc parser.

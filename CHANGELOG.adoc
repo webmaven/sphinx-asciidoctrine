@@ -7,7 +7,15 @@ This project adheres to https://semver.org/spec/v2.0.0.html[Semantic Versioning]
 
 == Unreleased
 
+=== Fixed
+* **Sphinx Warning Logging (pass:[#16])**: Logged AsciiDoc page and docstring parse errors via `sphinx.util.logging` with `location=` context so `sphinx-build -W` fails non-zero on malformed inputs.
+* **Docstring Translation Deduplication**: Consolidated docstring-to-reST translation into `translate_docstring_to_rest()` in `parser.py` and removed dead `ImportError` fallbacks for mandatory `asciidocstring`.
+
 === Changed
+* **Packaging & Python Floor (pass:[#16], pass:[#5], pass:[#6])**:
+  - Switched build backend from `setuptools` to `hatchling`.
+  - Lowered `requires-python` from `>=3.14` to `>=3.11` (and `ruff` `target-version = "py311"`).
+  - Removed global `ignore_missing_imports = true` from `[tool.mypy]`, added `types-docutils` to test dependencies, and defined explicit `__all__` in `sphinx_asciidoctrine`.
 * **Dependency Upgrades**:
   - Bumped `asciidoctrine` dependency from `>=0.1.0a11` to `>=0.2.0a8`.
   - Bumped `asciidocstring` dependency from `>=0.1.0a6` to `>=0.1.0a11`.

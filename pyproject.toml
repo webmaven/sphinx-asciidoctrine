@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
 name = "sphinx-asciidoctrine"
@@ -10,10 +10,13 @@ authors = [
 ]
 description = "A Sphinx extension providing AsciiDoc support using AsciiDoctrine."
 readme = { file = "README.adoc", content-type = "text/plain" }
-requires-python = ">=3.14"
+requires-python = ">=3.11"
 classifiers = [
     "Framework :: Sphinx :: Extension",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
@@ -31,12 +34,16 @@ test = [
     "pytest-cov",
     "ruff",
     "mypy",
+    "types-docutils",
     "asciidoctest>=0.2.0a6",
 ]
 docs = [
     "sphinx-rtd-theme",
     "sphinx-autodoc2",
 ]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sphinx_asciidoctrine"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -45,7 +52,7 @@ norecursedirs = ["venv", ".git"]
 
 [tool.ruff]
 line-length = 88
-target-version = "py314"
+target-version = "py311"
 exclude = ["venv", ".git"]
 
 [tool.ruff.lint]
@@ -57,8 +64,6 @@ line-ending = "lf"
 quote-style = "double"
 
 [tool.mypy]
-python_version = "3.14"
 strict = true
 packages = ["sphinx_asciidoctrine"]
 mypy_path = "src"
-ignore_missing_imports = true
