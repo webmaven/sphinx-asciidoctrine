@@ -3,17 +3,34 @@ from __future__ import annotations
 import os
 from typing import Any, ClassVar
 
-from asciidoctrine import parse_to_ast
-from asciidoctrine.docutils_backend import DocutilsRenderer
+from asciidoctrine import ASGResolver, parse_to_ast
 from docutils import nodes
 from sphinx.errors import ExtensionError
 from sphinx.parsers import Parser as SphinxParser
 from sphinx.util import logging as sphinx_logging
 
-from sphinx_asciidoctrine.parser import translate_docstring_to_rest
+from sphinx_asciidoctrine.docutils_backend import DocutilsRenderer, asciidoc_to_docutils
+from sphinx_asciidoctrine.parser import (
+    render_docstring_to_docutils,
+    translate_docstring_to_rest,
+)
+from sphinx_asciidoctrine.rest_serializer import (
+    ReSTSerializerVisitor,
+    docstring_to_rest,
+)
 
 __version__ = "0.1.0a2"
-__all__ = ["AsciiDocParser", "process_docstring", "setup", "__version__"]
+__all__ = [
+    "AsciiDocParser",
+    "DocutilsRenderer",
+    "ReSTSerializerVisitor",
+    "asciidoc_to_docutils",
+    "docstring_to_rest",
+    "process_docstring",
+    "render_docstring_to_docutils",
+    "setup",
+    "__version__",
+]
 
 logger = sphinx_logging.getLogger(__name__)
 
@@ -21,7 +38,8 @@ logger = sphinx_logging.getLogger(__name__)
 class AsciiDocParser(SphinxParser):
     """
     Sphinx source parser for AsciiDoc (.adoc and .asciidoc) files.
-    Constructs an AST using asciidoctrine and transforms it into Docutils nodes.
+    Constructs an AST using asciidoctrine, resolves it via ASGResolver,
+    emits Sphinx lifecycle events, and transforms it into Docutils nodes.
     """
 
     supported: ClassVar[tuple[str, ...]] = ("asciidoc", "adoc")
@@ -32,10 +50,25 @@ class AsciiDocParser(SphinxParser):
         if source_path:
             base_dir = os.path.dirname(os.path.abspath(source_path))
 
+        env = getattr(getattr(document, "settings", None), "env", None)
+        app = getattr(env, "app", None)
+        docname = getattr(env, "docname", None)
+        config = getattr(env, "config", None) or getattr(app, "config", None)
+        macro_handlers = getattr(config, "asciidoc_macro_handlers", None) or None
+
         try:
             ast = parse_to_ast(inputstring, base_dir=base_dir, safe_mode=False)
+            if app is not None and hasattr(app, "emit"):
+                app.emit("asciidoc-ast-parsed", ast, docname)
+
+            resolver = ASGResolver(macro_handlers=macro_handlers)
+            asg = resolver.resolve_to_ast(ast)
+
+            if app is not None and hasattr(app, "emit"):
+                app.emit("asciidoc-asg-resolved", asg, docname)
+
             renderer = DocutilsRenderer(document)
-            renderer.visit(ast)
+            renderer.visit(asg)
         except Exception as e:
             logger.warning("AsciiDoc Parse Error: %s", e, location=source_path)
             error = nodes.error("", nodes.paragraph("", f"AsciiDoc Parse Error: {e}"))
@@ -71,11 +104,16 @@ def process_docstring(
 def setup(app: Any) -> dict[str, Any]:
     """
     Standard Sphinx extension setup function.
-    Registers source suffixes and the custom AsciiDoc parser.
+    Registers source suffixes, events, config values, and the custom AsciiDoc parser.
     """
     if app is not None:
-        # Register configuration value to enable/disable processing docstrings as AsciiDoc
+        # Register configuration values
         app.add_config_value("asciidoc_process_docstrings", True, "env")
+        app.add_config_value("asciidoc_macro_handlers", {}, "env")
+
+        # Register Sphinx lifecycle events for AsciiDoc AST/ASG hooks
+        app.add_event("asciidoc-ast-parsed")
+        app.add_event("asciidoc-asg-resolved")
 
         app.add_source_suffix(".adoc", "asciidoc")
         app.add_source_suffix(".asciidoc", "asciidoc")

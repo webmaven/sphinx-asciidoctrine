@@ -7,6 +7,13 @@ This project adheres to https://semver.org/spec/v2.0.0.html[Semantic Versioning]
 
 == Unreleased
 
+=== Added
+* **Full Renderer Consolidation, AsciiMath MathML & Sphinx Events (pass:[#17])**:
+  - Relocated `DocutilsRenderer` / `asciidoc_to_docutils` (`docutils_backend.py`) and `sphinx_ext.py` from `asciidoctrine`, plus `ReSTSerializerVisitor` / `docstring_to_rest()` (`rest_serializer.py`) from `asciidocstring`.
+  - Added `asciimath2mathml>=0.3.0b1` dependency and compiled block/inline `asciimath` `Stem`/`InlineStem` nodes directly to MathML (`nodes.raw(..., format="html")`).
+  - Added `render_docstring_to_docutils()` and wired `sphinx_asciidoctrine.parser.Parser` (`sphinx-autodoc2`) directly to `DocutilsRenderer` without a reST round-trip, while keeping `docstring_to_rest()` for `sphinx.ext.autodoc`'s line-based `process_docstring`.
+  - Registered `asciidoc-ast-parsed` and `asciidoc-asg-resolved` Sphinx events plus `asciidoc_macro_handlers` config value forwarded to `ASGResolver(macro_handlers=...)`.
+
 === Fixed
 * **Sphinx Warning Logging (pass:[#16])**: Logged AsciiDoc page and docstring parse errors via `sphinx.util.logging` with `location=` context so `sphinx-build -W` fails non-zero on malformed inputs.
 * **Docstring Translation Deduplication**: Consolidated docstring-to-reST translation into `translate_docstring_to_rest()` in `parser.py` and removed dead `ImportError` fallbacks for mandatory `asciidocstring`.

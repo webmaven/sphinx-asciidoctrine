@@ -3,9 +3,12 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import asciidocstring
+from docutils import nodes
 from docutils.parsers import Parser as DocutilsParser
-from docutils.parsers.rst import Parser as RstParser
 from sphinx.util import logging as sphinx_logging
+
+from sphinx_asciidoctrine.docutils_backend import DocutilsRenderer
+from sphinx_asciidoctrine.rest_serializer import docstring_to_rest
 
 logger = sphinx_logging.getLogger(__name__)
 
@@ -15,7 +18,7 @@ def translate_docstring_to_rest(
 ) -> tuple[str, Exception | None]:
     """Translate an AsciiDoc docstring to reStructuredText, logging warnings on failure."""
     try:
-        return asciidocstring.parse(inputstring).to_rest(), None
+        return docstring_to_rest(asciidocstring.parse(inputstring)), None
     except Exception as exc:
         logger.warning(
             "AsciiDoc Docstring Error: %s",
@@ -25,20 +28,39 @@ def translate_docstring_to_rest(
         return "", exc
 
 
+def render_docstring_to_docutils(
+    doc: asciidocstring.AsciiDocStringDocument, document: nodes.document
+) -> None:
+    """Render a parsed `AsciiDocStringDocument` directly into a Docutils document tree.
+
+    Uses `DocutilsRenderer` for the AST body, avoiding a reST round-trip.
+    """
+    renderer = DocutilsRenderer(document)
+    renderer.visit(doc.ast)
+
+
 class Parser(DocutilsParser):
     """
-    Docutils/Sphinx-compliant AsciiDoc parser class for docstrings.
-    Translates raw AsciiDoc text to reStructuredText (reST) and delegates parsing
-    to Docutils' built-in reStructuredText parser.
+    Docutils/Sphinx-compliant AsciiDoc parser class for docstrings (`sphinx-autodoc2`).
+    Parses AsciiDoc docstrings via `asciidocstring` and renders directly to Docutils nodes.
     """
 
     supported: ClassVar[tuple[str, ...]] = ("asciidoc", "adoc")
 
     def parse(self, inputstring: str, document: Any) -> None:
         source_path = getattr(document, "attributes", {}).get("source", None)
-        rst_text, err = translate_docstring_to_rest(inputstring, location=source_path)
-        if err is not None:
-            rst_text = f".. error:: AsciiDoc Docstring Error: {err}\n\n" + inputstring
-
-        rst_parser = RstParser()
-        rst_parser.parse(rst_text, document)
+        try:
+            doc = asciidocstring.parse(inputstring)
+            render_docstring_to_docutils(doc, document)
+        except Exception as exc:
+            logger.warning(
+                "AsciiDoc Docstring Error: %s",
+                exc,
+                location=source_path,
+            )
+            error = nodes.error(
+                "", nodes.paragraph("", f"AsciiDoc Docstring Error: {exc}")
+            )
+            document += error
+            if inputstring.strip():
+                document += nodes.literal_block(inputstring, inputstring)
