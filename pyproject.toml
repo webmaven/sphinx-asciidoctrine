@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sphinx-asciidoctrine"
-version = "0.1.0a2"
+version = "0.2.0a1"
 authors = [
   { name = "Michael R. Bernstein", email = "zopemaven@gmail.com" },
 ]
@@ -24,8 +24,8 @@ classifiers = [
 ]
 dependencies = [
     "sphinx>=7.0",
-    "asciidoctrine>=0.2.0a8",
-    "asciidocstring>=0.1.0a11",
+    "asciidoctrine>=0.3.0a1",
+    "asciidocstring>=0.2.0a1",
     "asciimath2mathml>=0.3.0b1",
 ]
 

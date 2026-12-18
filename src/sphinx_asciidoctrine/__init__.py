@@ -19,7 +19,7 @@ from sphinx_asciidoctrine.rest_serializer import (
     docstring_to_rest,
 )
 
-__version__ = "0.1.0a2"
+__version__ = "0.2.0a1"
 __all__ = [
     "AsciiDocParser",
     "DocutilsRenderer",
