@@ -1,19 +1,22 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
 name = "sphinx-asciidoctrine"
-version = "0.1.0a2"
+version = "0.2.0a1"
 authors = [
   { name = "Michael R. Bernstein", email = "zopemaven@gmail.com" },
 ]
 description = "A Sphinx extension providing AsciiDoc support using AsciiDoctrine."
 readme = { file = "README.adoc", content-type = "text/plain" }
-requires-python = ">=3.14"
+requires-python = ">=3.11"
 classifiers = [
     "Framework :: Sphinx :: Extension",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
@@ -21,8 +24,9 @@ classifiers = [
 ]
 dependencies = [
     "sphinx>=7.0",
-    "asciidoctrine>=0.2.0a8",
-    "asciidocstring>=0.1.0a11",
+    "asciidoctrine>=0.3.0a1",
+    "asciidocstring>=0.2.0a1",
+    "asciimath2mathml>=0.3.0b1",
 ]
 
 [project.optional-dependencies]
@@ -31,12 +35,16 @@ test = [
     "pytest-cov",
     "ruff",
     "mypy",
-    "asciidoctest>=0.2.0a6",
+    "types-docutils",
+    "asciidoctest>=0.3.0a1",
 ]
 docs = [
     "sphinx-rtd-theme",
     "sphinx-autodoc2",
 ]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sphinx_asciidoctrine"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -45,7 +53,7 @@ norecursedirs = ["venv", ".git"]
 
 [tool.ruff]
 line-length = 88
-target-version = "py314"
+target-version = "py311"
 exclude = ["venv", ".git"]
 
 [tool.ruff.lint]
@@ -53,11 +61,10 @@ select = ["E", "F", "I"]
 ignore = ["E501"]
 
 [tool.ruff.format]
+line-ending = "lf"
 quote-style = "double"
 
 [tool.mypy]
-python_version = "3.14"
 strict = true
 packages = ["sphinx_asciidoctrine"]
 mypy_path = "src"
-ignore_missing_imports = true

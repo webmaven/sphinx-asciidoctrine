@@ -44,9 +44,12 @@ exclude_patterns = []
 
         # Execute sphinx-build via subprocess
         # Using the current virtual environment's sphinx-build executable
-        sphinx_build_bin = Path(sys.executable).parent / "sphinx-build"
+        exe_name = "sphinx-build.exe" if sys.platform == "win32" else "sphinx-build"
+        sphinx_build_bin = Path(sys.executable).parent / exe_name
         if not sphinx_build_bin.exists():
-            sphinx_build_bin = "sphinx-build"  # Fallback to PATH search
+            import shutil
+
+            sphinx_build_bin = shutil.which("sphinx-build") or "sphinx-build"
 
         cmd = [
             str(sphinx_build_bin),

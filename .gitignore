@@ -34,3 +34,6 @@ htmlcov/
 # Documentation build output and generated API references
 docs/_build/
 docs/apidocs/
+
+# Local trail context graph cache
+.trail/

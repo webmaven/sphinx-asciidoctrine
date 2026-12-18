@@ -5,13 +5,28 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to https://semver.org/spec/v2.0.0.html[Semantic Versioning].
 
-== Unreleased
+== link:https://pypi.org/project/sphinx-asciidoctrine/0.2.0a1/[0.2.0a1] - 2026-12-17
+
+=== Added
+* **Full Renderer Consolidation, AsciiMath MathML & Sphinx Events (pass:[#17])**:
+  - Relocated `DocutilsRenderer` / `asciidoc_to_docutils` (`docutils_backend.py`) and `sphinx_ext.py` from `asciidoctrine`, plus `ReSTSerializerVisitor` / `docstring_to_rest()` (`rest_serializer.py`) from `asciidocstring`.
+  - Added `asciimath2mathml>=0.3.0b1` dependency and compiled block/inline `asciimath` `Stem`/`InlineStem` nodes directly to MathML (`nodes.raw(..., format="html")`).
+  - Added `render_docstring_to_docutils()` and wired `sphinx_asciidoctrine.parser.Parser` (`sphinx-autodoc2`) directly to `DocutilsRenderer` without a reST round-trip, while keeping `docstring_to_rest()` for `sphinx.ext.autodoc`'s line-based `process_docstring`.
+  - Registered `asciidoc-ast-parsed` and `asciidoc-asg-resolved` Sphinx events plus `asciidoc_macro_handlers` config value forwarded to `ASGResolver(macro_handlers=...)`.
+
+=== Fixed
+* **Sphinx Warning Logging (pass:[#16])**: Logged AsciiDoc page and docstring parse errors via `sphinx.util.logging` with `location=` context so `sphinx-build -W` fails non-zero on malformed inputs.
+* **Docstring Translation Deduplication**: Consolidated docstring-to-reST translation into `translate_docstring_to_rest()` in `parser.py` and removed dead `ImportError` fallbacks for mandatory `asciidocstring`.
 
 === Changed
+* **Packaging & Python Floor (pass:[#16], pass:[#5], pass:[#6])**:
+  - Switched build backend from `setuptools` to `hatchling`.
+  - Lowered `requires-python` from `>=3.14` to `>=3.11` (and `ruff` `target-version = "py311"`).
+  - Removed global `ignore_missing_imports = true` from `[tool.mypy]`, added `types-docutils` to test dependencies, and defined explicit `__all__` in `sphinx_asciidoctrine`.
 * **Dependency Upgrades**:
-  - Bumped `asciidoctrine` dependency from `>=0.1.0a11` to `>=0.2.0a8`.
-  - Bumped `asciidocstring` dependency from `>=0.1.0a6` to `>=0.1.0a11`.
-  - Bumped `asciidoctest` test dependency from `>=0.2.0a2` to `>=0.2.0a6`.
+  - Bumped `asciidoctrine` dependency from `>=0.1.0a11` to `>=0.3.0a1`.
+  - Bumped `asciidocstring` dependency from `>=0.1.0a6` to `>=0.2.0a1`.
+  - Bumped `asciidoctest` test dependency from `>=0.2.0a2` to `>=0.3.0a1`.
   - Verified the full test suite, `mypy --strict`, and `ruff` pass cleanly against the new versions; no compatibility shims were needed.
 
 == link:https://pypi.org/project/sphinx-asciidoctrine/0.1.0a2/[0.1.0a2]
