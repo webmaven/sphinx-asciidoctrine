@@ -22,6 +22,7 @@ extensions = [
     "sphinx_rtd_theme",
     "sphinx_asciidoctrine",
     "sphinx.ext.githubpages",
+    "sphinx.ext.intersphinx",
     "autodoc2",
 ]
 
@@ -47,5 +48,22 @@ html_css_files = [
 ]
 
 # -- Extension configuration --------------------------------------------------
+
+intersphinx_mapping = {
+    "python": ("https://docs.python.org/3", None),
+    "sphinx": ("https://www.sphinx-doc.org/en/master", None),
+    "asciidoctrine": (
+        "https://webmaven.github.io/asciidoctrine/",
+        ("../../asciidoctrine/dist/objects.inv", None),
+    ),
+    "asciidocstring": (
+        "https://webmaven.github.io/asciidocstring/",
+        ("../../asciidocstring/dist/objects.inv", None),
+    ),
+    "asciimath2mathml": (
+        "https://webmaven.github.io/asciimath2mathml/",
+        ("../../asciimath2mathml/dist/objects.inv", None),
+    ),
+}
 
 # Our parser registers .adoc and .asciidoc suffixes automatically via setup()
