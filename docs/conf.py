@@ -14,7 +14,7 @@ author = "Michael R. Bernstein"
 try:
     release = get_version("sphinx-asciidoctrine")
 except Exception:
-    release = "0.1.0a1"
+    release = "0.2.0a1"
 
 # -- General configuration ---------------------------------------------------
 

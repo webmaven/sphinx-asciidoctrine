@@ -21,10 +21,19 @@ The plugin is structured as an independent, lightweight Python package:
 | Path | Description
 
 | `src/sphinx_asciidoctrine/__init__.py`
-| Primary package entry point. Implements standard Sphinx suffix registrations, the `AsciiDocParser` class, and the `process_docstring` event hook.
+| Primary package entry point and consolidated public exports (`AsciiDocParser`, `DocutilsRenderer`, `ReSTSerializerVisitor`, `asciidoc_to_docutils`, `docstring_to_rest`, `process_docstring`, `render_docstring_to_docutils`, `setup`).
 
 | `src/sphinx_asciidoctrine/parser.py`
-| Extension module supporting `sphinx-autodoc2` via a specialized `Parser` subclass with lazy-loading for `asciidocstring`.
+| Extension module supporting `sphinx-autodoc2` via a `DocutilsParser` subclass, `translate_docstring_to_rest()`, and direct `render_docstring_to_docutils()` rendering.
+
+| `src/sphinx_asciidoctrine/docutils_backend.py`
+| AST/ASG visitor (`DocutilsRenderer`) and standalone `asciidoc_to_docutils(..., confined=..., loader=...)` helper translating `asciidoctrine` nodes (including `Icon`, `InlineImage`, `TableSections`, `FootnoteEntry`) into Docutils nodes.
+
+| `src/sphinx_asciidoctrine/rest_serializer.py`
+| `ReSTSerializerVisitor` and `docstring_to_rest()` translating parsed `asciidocstring` ASTs into Sphinx-compatible reStructuredText.
+
+| `src/sphinx_asciidoctrine/sphinx_ext.py`
+| Optional Sphinx `addnodes` builders (`build_toctree_node()`, `build_index_node()`) used by `DocutilsRenderer`.
 
 | `docs/`
 | Self-hosting Sphinx documentation directory authored in AsciiDoc (`index.adoc`, `conf.py`, `_static/custom.css`).
@@ -48,17 +57,17 @@ The plugin is structured as an independent, lightweight Python package:
 === Key Components
 
 ==== 1. `AsciiDocParser` (Source Parser)
-Inherits from `sphinx.parsers.Parser` (which derives from `docutils.parsers.Parser`). It resolves the base directory from the source document, translates physical `.adoc` or `.asciidoc` files into an AST using `asciidoctrine.parse_to_ast`, and then uses `DocutilsRenderer` to populate the Sphinx target document with standard Docutils nodes.
+Inherits from `sphinx.parsers.Parser` (which derives from `docutils.parsers.Parser`). It resolves the base directory from the source document, parses `.adoc` or `.asciidoc` files into an AST using `asciidoctrine.parse_ast(..., loader=FsLoader(...))`, emits `asciidoc-ast-parsed`, resolves the tree in-place via `SemanticResolver(macro_handlers=..., loader=..., base_dir=...).resolve(ast, in_place=True)`, emits `asciidoc-asg-resolved`, and uses `DocutilsRenderer` to populate the Sphinx target document with standard Docutils nodes.
 
 ==== 2. `process_docstring` (Autodoc Hook)
 Connected to Sphinx's `autodoc-process-docstring` event. When Sphinx compiles inline Python docstrings:
 1. It intercepts the raw docstring line list.
 2. Combines them into a single raw text block.
-3. Translates the AsciiDoc content into standard reStructuredText (reST) in-place using the `asciidocstring` semantic compiler.
+3. Translates the AsciiDoc content into standard reStructuredText (reST) in-place using `asciidocstring.parse()` and `ReSTSerializerVisitor` (`docstring_to_rest()`).
 4. Splits the reST block back into lines, updating the docstring lines list in-place so that autodoc continues processing them seamlessly.
 
 ==== 3. `sphinx-autodoc2` Static Parser Mapping
-To support non-import, static-analysis docstring generation (preferred by frameworks like `sphinx-autodoc2`), `sphinx_asciidoctrine.parser.Parser` overrides the standard docstring parsing workflow to compile AsciiDoc directly into Docutils target node structures. It lazily imports `asciidocstring` inside `parse()` with a graceful `ImportError` warning block fallback.
+To support non-import, static-analysis docstring generation (preferred by frameworks like `sphinx-autodoc2`), `sphinx_asciidoctrine.parser.Parser` parses AsciiDoc docstrings via `asciidocstring.parse()` and renders them directly into Docutils nodes via `render_docstring_to_docutils()` and `DocutilsRenderer`, avoiding a reST round-trip.
 
 == Setup & Local Development
 

@@ -7,7 +7,7 @@ Thank you for your interest in contributing to Sphinx-AsciiDoctrine! This docume
 
 === Prerequisites
 
-* Python 3.14+
+* Python 3.11+
 * Git
 
 === Development Setup
@@ -73,9 +73,12 @@ The compiled output will be in `docs/_build/html/`.
 sphinx-asciidoctrine/
 ├── src/
 │   └── sphinx_asciidoctrine/
-│       ├── __init__.py      # Sphinx extension entry point & AsciiDocParser
-│       ├── parser.py        # Docutils parser for sphinx-autodoc2
-│       └── py.typed         # PEP 561 type marker
+│       ├── __init__.py          # Sphinx extension entry point, AsciiDocParser & public exports
+│       ├── docutils_backend.py  # DocutilsRenderer & asciidoc_to_docutils()
+│       ├── parser.py            # Docutils parser for sphinx-autodoc2
+│       ├── rest_serializer.py   # ReSTSerializerVisitor & docstring_to_rest()
+│       ├── sphinx_ext.py        # Optional Sphinx addnodes builders (toctree, index)
+│       └── py.typed             # PEP 561 type marker
 ├── tests/
 │   ├── test_unit.py         # Unit tests
 │   ├── test_integration.py  # Integration tests

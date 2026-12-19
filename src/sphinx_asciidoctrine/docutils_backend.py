@@ -84,12 +84,14 @@ class DocutilsRenderer(NodeVisitor):
 
     [source,python]
     ----
+    from docutils.frontend import get_default_settings
+    from docutils.parsers import Parser as DocutilsParser
     from docutils.utils import new_document
     from sphinx_asciidoctrine.docutils_backend import DocutilsRenderer
     from asciidoctrine import parse_ast
 
     ast = parse_ast("= Title\\n\\nParagraph text.")
-    docutils_doc = new_document("<string>")
+    docutils_doc = new_document("<string>", settings=get_default_settings(DocutilsParser))
     renderer = DocutilsRenderer(docutils_doc)
     renderer.visit(ast)
     ----

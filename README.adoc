@@ -20,9 +20,9 @@ image:https://img.shields.io/badge/code%20style-ruff-000000.svg["Ruff", link="ht
 
 == Features
 
-* *Full-Fidelity Parsing*: Seamlessly compiles `.adoc` and `.asciidoc` files into standard Docutils nodes.
-* *Interactive Autodoc Processing*: Dynamically parses and translates AsciiDoc syntax inside Python docstrings for `sphinx.ext.autodoc` pipelines.
-* *Static Analysis Friendly*: Exposes a native Docutils parser designed for modern static analysis pipelines like `sphinx-autodoc2`.
+* *Full-Fidelity Parsing*: Seamlessly compiles `.adoc` and `.asciidoc` files via `asciidoctrine.parse_ast()` and `SemanticResolver` into standard Docutils nodes, including Phase 8 constructs (`Icon`, `InlineImage`, `TableSections`, `FootnoteEntry`).
+* *Interactive Autodoc Processing*: Dynamically parses and translates AsciiDoc syntax inside Python docstrings via `asciidocstring` and `ReSTSerializerVisitor` / `docstring_to_rest` for `sphinx.ext.autodoc` pipelines.
+* *Static Analysis Friendly*: Exposes a native Docutils `Parser` (`render_docstring_to_docutils` -> `DocutilsRenderer`) for static analysis pipelines like `sphinx-autodoc2` without a reST round-trip.
 * *Optimized for Parallelism*: Fully safe and optimized for Sphinx parallel read and write documentation builds.
 * *Robust Fault Tolerance*: Gracefully captures and lists docstring formatting syntax errors inline inside the rendered document without crashing your build.
 
@@ -81,6 +81,30 @@ autodoc2_docstring_parser_regexes = [
     (r".*", "sphinx_asciidoctrine.parser"),
 ]
 ----
+
+In `autodoc2` mode, `sphinx_asciidoctrine.parser.Parser` renders parsed docstrings directly into Docutils nodes via `render_docstring_to_docutils` and `DocutilsRenderer`.
+
+=== Custom Macro Handlers & Lifecycle Events
+
+Register custom `asciidoctrine` macro handlers for `SemanticResolver` in `conf.py` via `asciidoc_macro_handlers`, or connect to the `asciidoc-ast-parsed` and `asciidoc-asg-resolved` Sphinx events:
+
+[source,python]
+----
+# conf.py
+asciidoc_macro_handlers = {
+    # "my-macro": my_macro_handler,
+}
+
+def setup(app):
+    app.connect("asciidoc-ast-parsed", lambda app, ast, docname: None)
+    app.connect("asciidoc-asg-resolved", lambda app, asg, docname: None)
+----
+
+=== Programmatic API
+
+`sphinx_asciidoctrine` exports its core rendering and serialization utilities directly at the package root: `AsciiDocParser`, `DocutilsRenderer`, `ReSTSerializerVisitor`, `asciidoc_to_docutils`, `docstring_to_rest`, `process_docstring`, `render_docstring_to_docutils`, and `setup`.
+
+Use `asciidoc_to_docutils(source, base_dir=..., confined=..., loader=...)` to convert raw AsciiDoc strings into a `docutils.nodes.document`, optionally confining filesystem reads (`confined=True`) or supplying a custom `FileProvider` `loader`.
 
 == Interactive Examples
 
