@@ -68,3 +68,8 @@ quote-style = "double"
 strict = true
 packages = ["sphinx_asciidoctrine"]
 mypy_path = "src"
+
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
