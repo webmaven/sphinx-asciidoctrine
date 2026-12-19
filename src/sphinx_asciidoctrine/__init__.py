@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from typing import Any, ClassVar
 
-from asciidoctrine import ASGResolver, parse_to_ast
+from asciidoctrine import FsLoader, SemanticResolver, parse_ast
 from docutils import nodes
 from sphinx.errors import ExtensionError
 from sphinx.parsers import Parser as SphinxParser
@@ -38,7 +38,7 @@ logger = sphinx_logging.getLogger(__name__)
 class AsciiDocParser(SphinxParser):
     """
     Sphinx source parser for AsciiDoc (.adoc and .asciidoc) files.
-    Constructs an AST using asciidoctrine, resolves it via ASGResolver,
+    Constructs an AST using asciidoctrine, resolves it via SemanticResolver,
     emits Sphinx lifecycle events, and transforms it into Docutils nodes.
     """
 
@@ -57,12 +57,17 @@ class AsciiDocParser(SphinxParser):
         macro_handlers = getattr(config, "asciidoc_macro_handlers", None) or None
 
         try:
-            ast = parse_to_ast(inputstring, base_dir=base_dir, safe_mode=False)
+            loader = FsLoader(base_dir=base_dir, confined=False)
+            ast = parse_ast(inputstring, base_dir=base_dir, loader=loader)
             if app is not None and hasattr(app, "emit"):
                 app.emit("asciidoc-ast-parsed", ast, docname)
 
-            resolver = ASGResolver(macro_handlers=macro_handlers)
-            asg = resolver.resolve_to_ast(ast)
+            resolver = SemanticResolver(
+                macro_handlers=macro_handlers,
+                loader=loader,
+                base_dir=getattr(ast, "base_dir", base_dir),
+            )
+            asg = resolver.resolve(ast, in_place=True)
 
             if app is not None and hasattr(app, "emit"):
                 app.emit("asciidoc-asg-resolved", asg, docname)

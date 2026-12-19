@@ -955,12 +955,16 @@ def test_table_colspan_multiple_cells_per_row():
     # Row 2 has colspan-1 (D) + colspan-3 (merged DEF) = 4, so cols=4.
     assert tgroup["cols"] == 4
 
+    thead = tgroup[-2]
+    assert isinstance(thead, nodes.thead)
+    assert len(thead) == 1
+
     tbody = tgroup[-1]
     assert isinstance(tbody, nodes.tbody)
-    assert len(tbody) == 3
+    assert len(tbody) == 2
 
-    # Row 0: three normal cells with no colspan
-    row0 = tbody[0]
+    # Row 0 (implicit header row): three normal cells with no colspan
+    row0 = thead[0]
     assert len(row0) == 3
     assert row0[0].get("morecols") is None
     assert row0[0].astext() == "A"
@@ -968,7 +972,7 @@ def test_table_colspan_multiple_cells_per_row():
     assert row0[2].astext() == "C"
 
     # Row 1: 2-cell colspan followed by a regular cell
-    row1 = tbody[1]
+    row1 = tbody[0]
     assert len(row1) == 2
     merged_ab = row1[0]
     assert isinstance(merged_ab, nodes.entry)
@@ -979,7 +983,7 @@ def test_table_colspan_multiple_cells_per_row():
     assert c_only.astext() == "C-only"
 
     # Row 2: regular cell followed by a full-width 3-cell colspan
-    row2 = tbody[2]
+    row2 = tbody[1]
     assert len(row2) == 2
     d_cell = row2[0]
     assert d_cell.get("morecols") is None
@@ -1175,3 +1179,99 @@ def test_sphinx_ext_returns_none_without_sphinx(monkeypatch):
     monkeypatch.setattr(builtins, "__import__", _block_sphinx)
     assert build_toctree_node(Open(blocks=[])) is None
     assert build_index_node(IndexTerm(terms=["term"])) is None
+
+
+def test_inline_image_and_icon_rendering():
+    """Verify InlineImage renders via visit_image and Icon renders via visit_icon."""
+    source = "See image:badge.png[Build Status] and icon:heart[role=red, alt=Favorite] and icon:star[].\n"
+    doc = asciidoc_to_docutils(source)
+    para = doc[0]
+    assert isinstance(para, nodes.paragraph)
+
+    imgs = [c for c in para.children if isinstance(c, nodes.image)]
+    assert len(imgs) == 1
+    assert imgs[0]["uri"] == "badge.png"
+    assert imgs[0]["alt"] == "Build Status"
+
+    icons = [
+        c
+        for c in para.children
+        if isinstance(c, nodes.inline) and "icon" in c.get("classes", [])
+    ]
+    assert len(icons) == 2
+    assert "icon-heart" in icons[0]["classes"]
+    assert "red" in icons[0]["classes"]
+    assert icons[0].astext() == "Favorite"
+    assert "icon-star" in icons[1]["classes"]
+    assert icons[1].astext() == "star"
+
+
+def test_table_sections_header_body_footer():
+    """Verify Table.partition_rows() splits header into thead and body/footer into tbody."""
+    source = """\
+[%header, %footer]
+|===
+| Col A | Col B
+| Row 1 | Val 1
+| Total | 100
+|==="""
+    doc = asciidoc_to_docutils(source)
+    table = doc[0]
+    assert isinstance(table, nodes.table)
+    tgroup = table[0]
+    assert isinstance(tgroup, nodes.tgroup)
+
+    thead = next(c for c in tgroup.children if isinstance(c, nodes.thead))
+    tbody = next(c for c in tgroup.children if isinstance(c, nodes.tbody))
+    assert len(thead) == 1
+    assert thead[0][0].astext() == "Col A"
+    assert len(tbody) == 2
+    assert tbody[0][0].astext() == "Row 1"
+    assert tbody[1][0].astext() == "Total"
+
+    noheader_source = """\
+[%noheader]
+|===
+| A | B
+
+| C | D
+|==="""
+    doc_nh = asciidoc_to_docutils(noheader_source)
+    tgroup_nh = doc_nh[0][0]
+    assert not any(isinstance(c, nodes.thead) for c in tgroup_nh.children)
+    tbody_nh = next(c for c in tgroup_nh.children if isinstance(c, nodes.tbody))
+    assert len(tbody_nh) == 2
+
+
+def test_typed_footnote_entry_fields():
+    """Verify DocutilsRenderer uses typed FootnoteEntry (id, index, inlines, text)."""
+    from asciidoctrine import parse_ast
+    from asciidoctrine.footnotes import FootnoteEntry
+    from docutils.utils import new_document
+
+    from sphinx_asciidoctrine.docutils_backend import DocutilsRenderer
+
+    ast = parse_ast(
+        "Alpha footnote:[First *note*] and beta footnoteref:[named, Second note].\n"
+    )
+    du_doc = new_document("<test>")
+    renderer = DocutilsRenderer(du_doc)
+    renderer.visit(ast)
+
+    entries = renderer.footnote_registry.footnotes
+    assert len(entries) == 2
+    assert all(isinstance(e, FootnoteEntry) for e in entries)
+
+    assert entries[0].id is None
+    assert entries[0].index == 1
+    assert len(entries[0].inlines) >= 2
+    assert entries[0].text == "First note"
+
+    assert entries[1].id == "named"
+    assert entries[1].index == 2
+    assert entries[1].text == "Second note"
+
+    du_footnotes = list(du_doc.findall(nodes.footnote))
+    assert len(du_footnotes) == 2
+    assert du_footnotes[0]["ids"] == ["fn-1"]
+    assert du_footnotes[1]["ids"] == ["fn-named"]

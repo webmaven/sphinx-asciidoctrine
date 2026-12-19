@@ -127,11 +127,11 @@ def test_asciidoc_parser_error() -> None:
     document = new_document("test", settings)
 
     parser = AsciiDocParser()
-    # Mock parse_to_ast to raise an error
+    # Mock parse_ast to raise an error
     from unittest.mock import patch
 
     with patch(
-        "sphinx_asciidoctrine.parse_to_ast", side_effect=Exception("Critical Failure")
+        "sphinx_asciidoctrine.parse_ast", side_effect=Exception("Critical Failure")
     ):
         parser.parse(input_text, document)
 

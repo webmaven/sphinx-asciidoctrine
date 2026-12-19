@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to https://semver.org/spec/v2.0.0.html[Semantic Versioning].
 
+== Unreleased
+
+=== Changed
+* **AsciiDoctrine Phase 8 API Adoption**:
+  - Updated `AsciiDocParser.parse()` and `asciidoc_to_docutils()` to use `parse_ast(..., loader=FsLoader(base_dir=base_dir, confined=...))` and `SemanticResolver(..., loader=..., base_dir=...).resolve(ast, in_place=True)` (replacing retired `parse_to_ast()`, `ASGResolver`, `.resolve_to_ast()`, and `safe_mode`).
+  - Typed `DocutilsRenderer.visit_image()` for `Image | InlineImage`, added `DocutilsRenderer.visit_icon()` for `Icon`, and typed `DocutilsRenderer.visit_passthrough()` for `Passthrough | InlinePassthrough`.
+  - Updated `DocutilsRenderer.visit_table()` to partition rows via `Table.partition_rows()` (`TableSections`), rendering header rows into `nodes.thead` and body/footer rows into `nodes.tbody`.
+  - Updated `DocutilsRenderer` footnote rendering to consume typed `FootnoteEntry` (`fn.id`, `fn.index`, `fn.inlines`, `fn.text`) from `FootnoteRegistry`.
+
 == link:https://pypi.org/project/sphinx-asciidoctrine/0.2.0a1/[0.2.0a1] - 2026-12-17
 
 === Added

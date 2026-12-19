@@ -2,11 +2,13 @@
 Converts the AsciiDoc AST to a Docutils document tree.
 """
 
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from asciidoctrine.footnotes import FootnoteRegistry
+from asciidoctrine.footnotes import FootnoteEntry, FootnoteRegistry
+from asciidoctrine.loader import FileProvider
 from asciidoctrine.nodes import (
     Admonition,
     Audio,
@@ -22,8 +24,11 @@ from asciidoctrine.nodes import (
     DiscreteHeading,
     Docinfo,
     Document,
+    Icon,
     Image,
     IndexTerm,
+    InlineImage,
+    InlinePassthrough,
     InlineStem,
     Kbd,
     Listing,
@@ -42,6 +47,7 @@ from asciidoctrine.nodes import (
     Table,
     TableCell,
     TableRow,
+    TableSections,
     Text,
     ThematicBreak,
     Toc,
@@ -80,9 +86,9 @@ class DocutilsRenderer(NodeVisitor):
     ----
     from docutils.utils import new_document
     from sphinx_asciidoctrine.docutils_backend import DocutilsRenderer
-    from asciidoctrine.lark_parser import parse_to_ast
+    from asciidoctrine import parse_ast
 
-    ast = parse_to_ast("= Title\\n\\nParagraph text.")
+    ast = parse_ast("= Title\\n\\nParagraph text.")
     docutils_doc = new_document("<string>")
     renderer = DocutilsRenderer(docutils_doc)
     renderer.visit(ast)
@@ -136,8 +142,13 @@ class DocutilsRenderer(NodeVisitor):
         if hasattr(node, "docinfo") and node.docinfo and node.docinfo.footer_content:
             self.document += nodes.raw("", node.docinfo.footer_content, format="html")
 
-        for fn in self.footnotes:
-            self.document += fn
+        entries: list[FootnoteEntry] = self.footnote_registry.footnotes or list(
+            getattr(node, "footnotes", ())
+        )
+        for fn in entries:
+            fn_node = self._build_footnote_node(fn)
+            self.footnotes.append(fn_node)
+            self.document += fn_node
 
     def visit_section(self, node: Section) -> None:
         """
@@ -368,11 +379,22 @@ class DocutilsRenderer(NodeVisitor):
         for _ in range(max_cols):
             tgroup += nodes.colspec(colwidth=1)
 
+        sections: TableSections = node.partition_rows()
+        header_rows, body_rows, footer_rows = sections
+        if header_rows:
+            thead = nodes.thead()
+            tgroup += thead
+            with self._push_parent(thead):
+                for row in header_rows:
+                    self.visit(row)
+
         tbody = nodes.tbody()
         tgroup += tbody
 
         with self._push_parent(tbody):
-            for row in node.rows:
+            for row in body_rows:
+                self.visit(row)
+            for row in footer_rows:
                 self.visit(row)
         self.current_node += table
 
@@ -467,35 +489,26 @@ class DocutilsRenderer(NodeVisitor):
         else:
             self.current_node += term
 
+    def _build_footnote_node(self, fn: FootnoteEntry) -> nodes.footnote:
+        label = str(fn.index)
+        docutils_id = f"fn-{fn.id}" if fn.id else f"fn-{label}"
+        fn_node = nodes.footnote(ids=[docutils_id])
+        fn_node += nodes.label("", label)
+        if fn.inlines:
+            fn_para = nodes.paragraph()
+            with self._push_parent(fn_para):
+                for inline in fn.inlines:
+                    self.visit(inline)
+            fn_node += fn_para
+        else:
+            fn_node += nodes.paragraph("", "")
+        return fn_node
+
     def _render_footnote_ref(self, node: Ref) -> None:
-        custom_id = node.target
-        already_exists = bool(custom_id and custom_id in self.footnote_registry.by_id)
+        custom_id = node.target or None
         entry_index = self.footnote_registry.register(node)
         label = str(entry_index)
         docutils_id = f"fn-{custom_id}" if custom_id else f"fn-{label}"
-
-        if not already_exists:
-            fn_node = nodes.footnote(ids=[docutils_id])
-            fn_node += nodes.label("", label)
-            if node.inlines:
-                fn_para = nodes.paragraph()
-                with self._push_parent(fn_para):
-                    for inline in node.inlines:
-                        self.visit(inline)
-                fn_node += fn_para
-            else:
-                fn_node += nodes.paragraph("", "")
-            self.footnotes.append(fn_node)
-        elif node.inlines:
-            for fn_node in self.footnotes:
-                if docutils_id in fn_node.get("ids", []):
-                    for child in fn_node.children:
-                        if isinstance(child, nodes.paragraph) and not child.children:
-                            with self._push_parent(child):
-                                for inline in node.inlines:
-                                    self.visit(inline)
-                            break
-                    break
 
         ref_node = nodes.footnote_reference(refid=docutils_id)
         ref_node += nodes.Text(label)
@@ -543,8 +556,8 @@ class DocutilsRenderer(NodeVisitor):
             literal["classes"].append(node.attributes["language"])
         self.current_node += literal
 
-    def visit_passthrough(self, node: Passthrough) -> None:
-        if hasattr(node, "value") and node.value is not None:
+    def visit_passthrough(self, node: Passthrough | InlinePassthrough) -> None:
+        if isinstance(node, InlinePassthrough):
             content = node.value
         else:
             content = "".join(
@@ -600,9 +613,18 @@ class DocutilsRenderer(NodeVisitor):
             for block in node.blocks:
                 self.visit(block)
 
-    def visit_image(self, node: Image) -> None:
-        img = nodes.image(uri=node.target, alt=node.attributes.get("alt", ""))
+    def visit_image(self, node: Image | InlineImage) -> None:
+        img = nodes.image(uri=node.target, alt=node.alt)
         self.current_node += img
+
+    def visit_icon(self, node: Icon) -> None:
+        classes = ["icon", f"icon-{node.target}"]
+        roles_str = node.attributes.get("role", "")
+        if roles_str:
+            classes.extend(str(roles_str).split())
+        icon_node = nodes.inline(classes=classes)
+        icon_node += nodes.Text(node.alt or node.target)
+        self.current_node += icon_node
 
     def _append_attribution(
         self, bq: nodes.Element, attribution: str | None, citetitle: str | None
@@ -741,8 +763,10 @@ class DocutilsRenderer(NodeVisitor):
 
 def asciidoc_to_docutils(
     source: str,
-    base_dir: str | None = None,
-    safe_mode: int = 0,
+    base_dir: str | os.PathLike[str] | None = None,
+    *,
+    confined: bool = False,
+    loader: FileProvider | None = None,
 ) -> nodes.document:
     """
     Convert an AsciiDoc source string to a Docutils document tree.
@@ -753,8 +777,10 @@ def asciidoc_to_docutils(
       The complete raw AsciiDoc input string to parse and convert.
     `base_dir`::
       Base directory for resolving relative paths and include directives. Defaults to current working directory.
-    `safe_mode`::
-      Security confinement mode integer (0 = unsafe, 1 = safe, 2 = server). When enabled, restricts file access to `base_dir`. Defaults to 0.
+    `confined`::
+      When `True`, confines filesystem access to `base_dir` via `FsLoader`. Defaults to `False`.
+    `loader`::
+      Optional custom `FileProvider` instance (overrides `confined`).
 
     *Returns:*
 
@@ -762,7 +788,7 @@ def asciidoc_to_docutils(
 
     *Notes:*
 
-    This function coordinates parsing the AsciiDoc source into an AST via `parse_to_ast()`, resolving docinfo metadata, and walking the resulting AST with `DocutilsRenderer` to produce standard Docutils nodes.
+    This function coordinates parsing the AsciiDoc source into an AST via `parse_ast()`, resolving docinfo metadata, and walking the resulting AST with `DocutilsRenderer` to produce standard Docutils nodes.
 
     *Example:*
 
@@ -774,11 +800,16 @@ def asciidoc_to_docutils(
     assert len(document.children) > 0
     ----
     """
-    from asciidoctrine import parse_to_ast
+    from asciidoctrine import FsLoader, parse_ast
     from asciidoctrine.docinfo import resolve_docinfo
 
-    ast = parse_to_ast(source, base_dir=base_dir, safe_mode=safe_mode)
-    head_content, footer_content = resolve_docinfo(ast)
+    effective_loader = (
+        loader if loader is not None else FsLoader(base_dir=base_dir, confined=confined)
+    )
+    ast = parse_ast(source, base_dir=base_dir, loader=effective_loader)
+    head_content, footer_content = resolve_docinfo(
+        ast, loader=effective_loader, base_dir=ast.base_dir
+    )
     if head_content or footer_content:
         ast.docinfo = Docinfo(head_content=head_content, footer_content=footer_content)
 

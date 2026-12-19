@@ -90,3 +90,38 @@ def test_asciidoc_parser_emits_events_and_runs_macro_handlers() -> None:
     assert event_names == ["asciidoc-ast-parsed", "asciidoc-asg-resolved"]
     assert emitted[0][2] == "guide/intro"
     assert "SHOUT:hello" in du_doc.astext()
+
+
+def test_asciidoc_parser_resolves_in_place_and_records_diagnostics(
+    tmp_path: Any,
+) -> None:
+    emitted: list[tuple[str, Any, Any]] = []
+
+    class DummyApp:
+        def emit(self, event: str, *args: Any) -> None:
+            emitted.append((event, args[0], args[1]))
+
+    class DummyEnv:
+        def __init__(self, app: Any) -> None:
+            self.app = app
+            self.config = None
+            self.docname = "index"
+
+    (tmp_path / "inc.adoc").write_text("Included line.\n", encoding="utf-8")
+    src = tmp_path / "index.adoc"
+    src.write_text(
+        "include::inc.adoc[]\n\nSee xref:missing-anchor[Missing].\n", encoding="utf-8"
+    )
+
+    parser = AsciiDocParser()
+    du_doc = _make_doc()
+    du_doc.attributes["source"] = str(src)
+    du_doc.settings.env = DummyEnv(DummyApp())
+    parser.parse(src.read_text(encoding="utf-8"), du_doc)
+
+    assert "Included line." in du_doc.astext()
+    assert [e[0] for e in emitted] == ["asciidoc-ast-parsed", "asciidoc-asg-resolved"]
+    ast_node = emitted[0][1]
+    asg_node = emitted[1][1]
+    assert ast_node is asg_node
+    assert any(d.code == "unresolved_xref" for d in asg_node.diagnostics)
