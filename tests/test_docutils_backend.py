@@ -1275,3 +1275,16 @@ def test_typed_footnote_entry_fields():
     assert len(du_footnotes) == 2
     assert du_footnotes[0]["ids"] == ["fn-1"]
     assert du_footnotes[1]["ids"] == ["fn-named"]
+
+
+def test_asciimath_block_stem_emits_display_block_on_math():
+    """Block [stem] (asciimath) nodes natively emit <math ... display="block">."""
+    source = "[stem]\n++++\nx^2\n++++\n"
+    document = asciidoc_to_docutils(source)
+    raw_nodes = list(document.findall(nodes.raw))
+    assert len(raw_nodes) == 1
+    assert "asciimath" in raw_nodes[0]["classes"]
+    assert (
+        '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">'
+        in raw_nodes[0].astext()
+    )
