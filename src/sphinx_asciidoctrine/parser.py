@@ -20,7 +20,8 @@ from sphinx_asciidoctrine.rest_serializer import (
 logger = sphinx_logging.getLogger(__name__)
 
 _FOREIGN_SECTION_RE = re.compile(
-    r"^\s*(?:Args|Arguments|Parameters|Returns|Yields|Raises|Attributes|Examples)"
+    r"^\s*(?:Args|Arguments|Parameters|Returns|Yields|Raises|Attributes|Examples"
+    r"|Notes?|Warnings?|See Also|References)"
     r"\s*(?::|\r?\n\s*-{3,})",
     re.MULTILINE,
 )
@@ -68,7 +69,7 @@ def render_docstring_to_docutils(
     Sphinx info-field lists (`nodes.field_list`) and version directives
     (`sphinx.addnodes.versionmodified`) from `doc`'s semantic models.
     """
-    if getattr(doc, "_ast", None) is not None:
+    if doc.has_ast:
         renderer = _DocstringDocutilsRenderer(document)
         renderer.visit(doc.ast)
     else:

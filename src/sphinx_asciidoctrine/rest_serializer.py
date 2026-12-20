@@ -194,7 +194,7 @@ def _format_rest_directive(directive: str, version: str, note: str) -> str:
 
 
 def _render_lazy_narrative_to_rest(doc: AsciiDocStringDocument) -> str:
-    """Render narrative and examples directly when *doc._ast* is unmaterialized."""
+    """Render narrative and examples directly when *doc.has_ast* is False."""
     parts: list[str] = []
     narrative = doc.description or doc.summary
     if narrative:
@@ -223,7 +223,7 @@ def docstring_to_rest(doc: AsciiDocStringDocument) -> str:
     `str`:: Sphinx-compatible reStructuredText string.
     """
     parts: list[str] = []
-    if getattr(doc, "_ast", None) is not None:
+    if doc.has_ast:
         visitor = ReSTSerializerVisitor(skip_semantic_blocks=True)
         body = visitor.serialize(doc.ast).strip()
         if body:

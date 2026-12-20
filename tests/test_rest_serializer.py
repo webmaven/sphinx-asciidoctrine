@@ -444,7 +444,7 @@ def test_semantic_models_emit_native_sphinx_fields_without_duplication() -> None
 def test_google_docstring_renders_native_sphinx_fields_without_materializing_ast() -> (
     None
 ):
-    """Griffe-parsed docstrings render via semantic models with doc._ast still None."""
+    """Griffe-parsed docstrings render via semantic models with doc.has_ast False."""
     from docutils import nodes as du_nodes
     from docutils.frontend import get_default_settings
     from docutils.utils import new_document
@@ -470,10 +470,10 @@ Examples:
     ```
 """
     doc = asciidocstring.parse(google_doc, style="auto")
-    assert doc._ast is None
+    assert not doc.has_ast
 
     rest = docstring_to_rest(doc)
-    assert doc._ast is None
+    assert not doc.has_ast
     assert "Multiply two numbers." in rest
     assert ":param x: Left factor." in rest
     assert ":type x: int" in rest
@@ -484,7 +484,7 @@ Examples:
 
     du_doc = new_document("<test>", settings=get_default_settings())
     render_docstring_to_docutils(doc, du_doc)
-    assert doc._ast is None
+    assert not doc.has_ast
     field_names = [fn.astext() for fn in du_doc.findall(du_nodes.field_name)]
     assert field_names == [
         "param x",
@@ -508,3 +508,41 @@ Examples:
     assert vms[0]["type"] == "deprecated"
     assert vms[0]["version"] == "2.0"
     assert "Use new_fn." in vms[0].astext()
+
+
+def test_google_docstring_preserves_unmodeled_notes_section() -> None:
+    """Google docstrings with Args + Notes render both native fields and Notes."""
+    from docutils import nodes as du_nodes
+    from docutils.frontend import get_default_settings
+    from docutils.utils import new_document
+
+    from sphinx_asciidoctrine.parser import render_docstring_to_docutils
+
+    google_doc = """Compute weighted score.
+
+Args:
+    x (float): Raw score value.
+
+Notes:
+    Scores are clamped to the unit interval before weighting.
+"""
+    doc = asciidocstring.parse(google_doc, style="auto")
+    assert doc.has_ast
+
+    rest = docstring_to_rest(doc)
+    assert "Compute weighted score." in rest
+    assert ":param x: Raw score value." in rest
+    assert ":type x: float" in rest
+    assert ".. note::" in rest
+    assert "Scores are clamped to the unit interval before weighting." in rest
+    assert rest.count("Raw score value.") == 1
+
+    du_doc = new_document("<test-notes>", settings=get_default_settings())
+    render_docstring_to_docutils(doc, du_doc)
+    field_names = [fn.astext() for fn in du_doc.findall(du_nodes.field_name)]
+    assert field_names == ["param x", "type x"]
+    assert list(du_doc.findall(du_nodes.note))
+    du_text = du_doc.astext()
+    assert "Compute weighted score." in du_text
+    assert "Scores are clamped to the unit interval before weighting." in du_text
+    assert du_text.count("Raw score value.") == 1
