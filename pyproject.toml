@@ -65,6 +65,7 @@ line-ending = "lf"
 quote-style = "double"
 
 [tool.mypy]
+python_version = "3.11"
 strict = true
 packages = ["sphinx_asciidoctrine"]
 mypy_path = "src"

@@ -11,6 +11,7 @@ from sphinx.util import logging as sphinx_logging
 
 from sphinx_asciidoctrine.docutils_backend import DocutilsRenderer, asciidoc_to_docutils
 from sphinx_asciidoctrine.parser import (
+    Parser,
     render_docstring_to_docutils,
     translate_docstring_to_rest,
 )
@@ -23,6 +24,7 @@ __version__ = "0.2.0a1"
 __all__ = [
     "AsciiDocParser",
     "DocutilsRenderer",
+    "Parser",
     "ReSTSerializerVisitor",
     "asciidoc_to_docutils",
     "docstring_to_rest",
@@ -76,6 +78,7 @@ class AsciiDocParser(SphinxParser):
             asg = resolver.resolve(ast, in_place=True)
 
             if app is not None and hasattr(app, "emit"):
+                app.emit("asciidoc-ast-resolved", asg, docname)
                 app.emit("asciidoc-asg-resolved", asg, docname)
 
             renderer = DocutilsRenderer(document)
@@ -123,8 +126,9 @@ def setup(app: Any) -> dict[str, Any]:
         app.add_config_value("asciidoc_macro_handlers", {}, "env")
         app.add_config_value("asciidoc_allow_unconfined_includes", False, "env")
 
-        # Register Sphinx lifecycle events for AsciiDoc AST/ASG hooks
+        # Register Sphinx lifecycle events for AsciiDoc AST hooks
         app.add_event("asciidoc-ast-parsed")
+        app.add_event("asciidoc-ast-resolved")
         app.add_event("asciidoc-asg-resolved")
 
         app.add_source_suffix(".adoc", "asciidoc")

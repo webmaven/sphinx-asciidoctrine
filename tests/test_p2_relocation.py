@@ -56,6 +56,7 @@ def test_setup_registers_events_and_macro_handlers_config() -> None:
     app = MagicMock()
     setup(app)
     app.add_event.assert_any_call("asciidoc-ast-parsed")
+    app.add_event.assert_any_call("asciidoc-ast-resolved")
     app.add_event.assert_any_call("asciidoc-asg-resolved")
     app.add_config_value.assert_any_call("asciidoc_macro_handlers", {}, "env")
 
@@ -87,7 +88,11 @@ def test_asciidoc_parser_emits_events_and_runs_macro_handlers() -> None:
     parser.parse("shout::hello[]\n", du_doc)
 
     event_names = [e[0] for e in emitted]
-    assert event_names == ["asciidoc-ast-parsed", "asciidoc-asg-resolved"]
+    assert event_names == [
+        "asciidoc-ast-parsed",
+        "asciidoc-ast-resolved",
+        "asciidoc-asg-resolved",
+    ]
     assert emitted[0][2] == "guide/intro"
     assert "SHOUT:hello" in du_doc.astext()
 
@@ -120,7 +125,11 @@ def test_asciidoc_parser_resolves_in_place_and_records_diagnostics(
     parser.parse(src.read_text(encoding="utf-8"), du_doc)
 
     assert "Included line." in du_doc.astext()
-    assert [e[0] for e in emitted] == ["asciidoc-ast-parsed", "asciidoc-asg-resolved"]
+    assert [e[0] for e in emitted] == [
+        "asciidoc-ast-parsed",
+        "asciidoc-ast-resolved",
+        "asciidoc-asg-resolved",
+    ]
     ast_node = emitted[0][1]
     asg_node = emitted[1][1]
     assert ast_node is asg_node
