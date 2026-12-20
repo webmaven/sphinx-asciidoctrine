@@ -55,9 +55,15 @@ class AsciiDocParser(SphinxParser):
         docname = getattr(env, "docname", None)
         config = getattr(env, "config", None) or getattr(app, "config", None)
         macro_handlers = getattr(config, "asciidoc_macro_handlers", None) or None
+        allow_unconfined = bool(
+            getattr(config, "asciidoc_allow_unconfined_includes", False)
+        )
+        confinement_root = (
+            getattr(app, "srcdir", None) or getattr(env, "srcdir", None) or base_dir
+        )
 
         try:
-            loader = FsLoader(base_dir=base_dir, confined=False)
+            loader = FsLoader(base_dir=confinement_root, confined=not allow_unconfined)
             ast = parse_ast(inputstring, base_dir=base_dir, loader=loader)
             if app is not None and hasattr(app, "emit"):
                 app.emit("asciidoc-ast-parsed", ast, docname)
@@ -115,6 +121,7 @@ def setup(app: Any) -> dict[str, Any]:
         # Register configuration values
         app.add_config_value("asciidoc_process_docstrings", True, "env")
         app.add_config_value("asciidoc_macro_handlers", {}, "env")
+        app.add_config_value("asciidoc_allow_unconfined_includes", False, "env")
 
         # Register Sphinx lifecycle events for AsciiDoc AST/ASG hooks
         app.add_event("asciidoc-ast-parsed")

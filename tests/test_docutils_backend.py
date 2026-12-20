@@ -1288,3 +1288,75 @@ def test_asciimath_block_stem_emits_display_block_on_math():
         '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">'
         in raw_nodes[0].astext()
     )
+
+
+def test_asciidoc_to_docutils_runs_semantic_resolver_and_macros():
+    """asciidoc_to_docutils() resolves {attr}, xrefs, footnotes, and custom macro_handlers."""
+    from asciidoctrine.nodes import Text
+
+    def badge_macro(node, resolver):
+        return Text(f"[BADGE:{node.attributes.get('target')}]")
+
+    source = (
+        "= Doc\n"
+        ":product: AsciiDoctrine\n\n"
+        "== Intro\n\n"
+        "Using {product} with badge:beta[] and a note footnote:[Resolved note].\n\n"
+        "See <<_intro>>.\n"
+    )
+    document = asciidoc_to_docutils(source, macro_handlers={"badge": badge_macro})
+    text = document.astext()
+    assert "Using AsciiDoctrine with [BADGE:beta]" in text
+    assert "{product}" not in text
+    assert len(list(document.findall(nodes.footnote))) == 1
+
+
+def test_asciidoc_to_docutils_and_parser_confine_includes_by_default(tmp_path):
+    """Both asciidoc_to_docutils() and AsciiDocParser confine includes by default."""
+    from types import SimpleNamespace
+
+    from asciidoctrine import AsciiDocConfinementError, PreprocessorError
+    from docutils.frontend import get_default_settings
+    from docutils.utils import new_document
+
+    from sphinx_asciidoctrine import AsciiDocParser
+
+    secret = tmp_path / "secret.adoc"
+    secret.write_text("Sensitive content\n", encoding="utf-8")
+
+    srcdir = tmp_path / "docs"
+    srcdir.mkdir()
+    doc_src = "= Page\n\ninclude::../secret.adoc[]\n"
+
+    # 1. asciidoc_to_docutils() blocks escape by default (confined=True)
+    with pytest.raises(PreprocessorError) as exc_info:
+        asciidoc_to_docutils(doc_src, base_dir=srcdir)
+    assert isinstance(exc_info.value.__cause__, AsciiDocConfinementError)
+
+    # Explicit confined=False allows outside include
+    unconfined_doc = asciidoc_to_docutils(doc_src, base_dir=srcdir, confined=False)
+    assert "Sensitive content" in unconfined_doc.astext()
+
+    # 2. AsciiDocParser confines to app.srcdir by default
+    du_doc = new_document(str(srcdir / "page.adoc"), settings=get_default_settings())
+    du_doc.settings.env = SimpleNamespace(
+        app=SimpleNamespace(srcdir=str(srcdir), config=SimpleNamespace()),
+        docname="page",
+        config=SimpleNamespace(asciidoc_allow_unconfined_includes=False),
+    )
+    AsciiDocParser().parse(doc_src, du_doc)
+    assert list(du_doc.findall(nodes.error))
+    assert "Sensitive content" not in du_doc.astext()
+
+    # Opt-in config toggle allows outside include
+    du_doc_allowed = new_document(
+        str(srcdir / "page.adoc"), settings=get_default_settings()
+    )
+    du_doc_allowed.settings.env = SimpleNamespace(
+        app=SimpleNamespace(srcdir=str(srcdir), config=SimpleNamespace()),
+        docname="page",
+        config=SimpleNamespace(asciidoc_allow_unconfined_includes=True),
+    )
+    AsciiDocParser().parse(doc_src, du_doc_allowed)
+    assert not list(du_doc_allowed.findall(nodes.error))
+    assert "Sensitive content" in du_doc_allowed.astext()

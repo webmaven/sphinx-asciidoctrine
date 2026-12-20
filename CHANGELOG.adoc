@@ -14,6 +14,8 @@ This project adheres to https://semver.org/spec/v2.0.0.html[Semantic Versioning]
   - Updated `DocutilsRenderer.visit_table()` to partition rows via `Table.partition_rows()` (`TableSections`), rendering header rows into `nodes.thead` and body/footer rows into `nodes.tbody`.
   - Updated `DocutilsRenderer` footnote rendering to consume typed `FootnoteEntry` (`fn.id`, `fn.index`, `fn.inlines`, `fn.text`) from `FootnoteRegistry`.
   - Added regression test verifying block `[asciimath]` stem nodes emit `<math ... display="block">` natively from `asciimath2mathml`.
+  - Unified `asciidoc_to_docutils()` onto `asciidoctrine.parse()` (full `SemanticResolver` resolution including `{attribute}` references, xrefs, footnotes, docinfo, and optional `macro_handlers`, removing the `asciidoctrine.docinfo` submodule import).
+  - Defaulted `FsLoader` confinement to `True` in both `asciidoc_to_docutils()` (confined to `base_dir`) and `AsciiDocParser` (confined to Sphinx `app.srcdir`, with opt-in `asciidoc_allow_unconfined_includes = False` config toggle).
 
 == link:https://pypi.org/project/sphinx-asciidoctrine/0.2.0a1/[0.2.0a1] - 2026-12-17
 

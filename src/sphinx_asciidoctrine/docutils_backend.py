@@ -3,7 +3,7 @@ Converts the AsciiDoc AST to a Docutils document tree.
 """
 
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -57,6 +57,7 @@ from asciidoctrine.nodes import (
 from asciidoctrine.nodes import (
     List as ASTList,
 )
+from asciidoctrine.resolver import MacroHandler
 from docutils import nodes
 from docutils.utils import new_document
 
@@ -767,8 +768,9 @@ def asciidoc_to_docutils(
     source: str,
     base_dir: str | os.PathLike[str] | None = None,
     *,
-    confined: bool = False,
+    confined: bool = True,
     loader: FileProvider | None = None,
+    macro_handlers: Mapping[str, MacroHandler] | None = None,
 ) -> nodes.document:
     """
     Convert an AsciiDoc source string to a Docutils document tree.
@@ -780,9 +782,11 @@ def asciidoc_to_docutils(
     `base_dir`::
       Base directory for resolving relative paths and include directives. Defaults to current working directory.
     `confined`::
-      When `True`, confines filesystem access to `base_dir` via `FsLoader`. Defaults to `False`.
+      When `True`, confines filesystem access to `base_dir` via `FsLoader`. Defaults to `True`.
     `loader`::
       Optional custom `FileProvider` instance (overrides `confined`).
+    `macro_handlers`::
+      Optional mapping of custom AsciiDoc macro names to `MacroHandler` callables.
 
     *Returns:*
 
@@ -790,7 +794,9 @@ def asciidoc_to_docutils(
 
     *Notes:*
 
-    This function coordinates parsing the AsciiDoc source into an AST via `parse_ast()`, resolving docinfo metadata, and walking the resulting AST with `DocutilsRenderer` to produce standard Docutils nodes.
+    This function runs `asciidoctrine.parse()` (full AST parsing + `SemanticResolver` resolution,
+    including attributes, footnotes, cross-references, custom macros, and docinfo metadata) and
+    walks the resolved `Document` with `DocutilsRenderer` to produce standard Docutils nodes.
 
     *Example:*
 
@@ -802,18 +808,17 @@ def asciidoc_to_docutils(
     assert len(document.children) > 0
     ----
     """
-    from asciidoctrine import FsLoader, parse_ast
-    from asciidoctrine.docinfo import resolve_docinfo
+    from asciidoctrine import FsLoader, parse
 
     effective_loader = (
         loader if loader is not None else FsLoader(base_dir=base_dir, confined=confined)
     )
-    ast = parse_ast(source, base_dir=base_dir, loader=effective_loader)
-    head_content, footer_content = resolve_docinfo(
-        ast, loader=effective_loader, base_dir=ast.base_dir
+    asg = parse(
+        source,
+        base_dir=base_dir,
+        loader=effective_loader,
+        macro_handlers=macro_handlers,
     )
-    if head_content or footer_content:
-        ast.docinfo = Docinfo(head_content=head_content, footer_content=footer_content)
 
     try:
         from docutils.frontend import get_default_settings
@@ -830,6 +835,6 @@ def asciidoc_to_docutils(
     document = new_document("<string>", settings=settings)
 
     renderer = DocutilsRenderer(document)
-    renderer.visit(ast)
+    renderer.visit(asg)
 
     return document
