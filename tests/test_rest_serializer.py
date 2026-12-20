@@ -399,3 +399,112 @@ def test_visit_list_trailing_blank_line_regression_issue_9() -> None:
     out = "".join(visitor.output)
     # A blank line must separate the last bullet from the following block
     assert out.startswith("* item 1\n* item 2\n\nNext paragraph"), repr(out)
+
+
+def test_semantic_models_emit_native_sphinx_fields_without_duplication() -> None:
+    """Semantic blocks emit Sphinx info-fields and are not double-emitted."""
+    docstring = """Compute ratio.
+
+    [parameters]
+    `a` (int):: Numerator value.
+    `b` (int):: Denominator value.
+
+    [attributes]
+    `precision` (int):: Decimal digits.
+
+    [returns]
+    `float`:: Computed quotient.
+
+    [raises]
+    `ZeroDivisionError`:: When `b` is zero.
+
+    [.versionadded]
+    .1.0
+    NOTE: Initial release.
+    """
+    doc = asciidocstring.parse(docstring)
+    rest = docstring_to_rest(doc)
+
+    assert "Compute ratio." in rest
+    assert ":param a: Numerator value." in rest
+    assert ":type a: int" in rest
+    assert ":param b: Denominator value." in rest
+    assert ":type b: int" in rest
+    assert ":ivar precision: Decimal digits." in rest
+    assert ":vartype precision: int" in rest
+    assert ":returns: Computed quotient." in rest
+    assert ":rtype: float" in rest
+    assert ":raises ZeroDivisionError: When b is zero." in rest
+    assert ".. versionadded:: 1.0\n\n   Initial release." in rest
+    # Ensure semantic description lists were not double-emitted
+    assert rest.count("Numerator value.") == 1
+    assert rest.count("Initial release.") == 1
+
+
+def test_google_docstring_renders_native_sphinx_fields_without_materializing_ast() -> (
+    None
+):
+    """Griffe-parsed docstrings render via semantic models with doc._ast still None."""
+    from docutils import nodes as du_nodes
+    from docutils.frontend import get_default_settings
+    from docutils.utils import new_document
+    from sphinx import addnodes
+
+    from sphinx_asciidoctrine.parser import render_docstring_to_docutils
+
+    google_doc = """Multiply two numbers.
+
+Args:
+    x (int): Left factor.
+    y (int): Right factor.
+
+Returns:
+    int: Product of x and y.
+
+Raises:
+    ValueError: If inputs are negative.
+
+Examples:
+    ```python
+    assert 2 * 3 == 6
+    ```
+"""
+    doc = asciidocstring.parse(google_doc, style="auto")
+    assert doc._ast is None
+
+    rest = docstring_to_rest(doc)
+    assert doc._ast is None
+    assert "Multiply two numbers." in rest
+    assert ":param x: Left factor." in rest
+    assert ":type x: int" in rest
+    assert ":returns: Product of x and y." in rest
+    assert ":rtype: int" in rest
+    assert ":raises ValueError: If inputs are negative." in rest
+    assert ".. code-block:: python\n\n   assert 2 * 3 == 6" in rest
+
+    du_doc = new_document("<test>", settings=get_default_settings())
+    render_docstring_to_docutils(doc, du_doc)
+    assert doc._ast is None
+    field_names = [fn.astext() for fn in du_doc.findall(du_nodes.field_name)]
+    assert field_names == [
+        "param x",
+        "type x",
+        "param y",
+        "type y",
+        "returns",
+        "rtype",
+        "raises ValueError",
+    ]
+    assert list(du_doc.findall(du_nodes.literal_block))
+
+    # Also verify version directives render as sphinx.addnodes.versionmodified
+    ver_doc = asciidocstring.parse(
+        "Summary.\n\n[.deprecated]\n.2.0\nWARNING: Use new_fn.\n"
+    )
+    du_doc2 = new_document("<test2>", settings=get_default_settings())
+    render_docstring_to_docutils(ver_doc, du_doc2)
+    vms = list(du_doc2.findall(addnodes.versionmodified))
+    assert len(vms) == 1
+    assert vms[0]["type"] == "deprecated"
+    assert vms[0]["version"] == "2.0"
+    assert "Use new_fn." in vms[0].astext()

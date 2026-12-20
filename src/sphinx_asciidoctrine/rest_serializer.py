@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Any
 
 from asciidoctrine.nodes import NodeVisitor
@@ -13,11 +12,189 @@ if TYPE_CHECKING:
 __all__ = [
     "ReSTSerializerVisitor",
     "docstring_to_rest",
+    "is_semantic_or_lifecycle_block",
+    "iter_semantic_fields",
+    "iter_version_directives",
 ]
+
+_SEMANTIC_BLOCK_ROLES: frozenset[str] = frozenset(
+    {
+        "parameters",
+        "params",
+        "args",
+        "arguments",
+        "other_parameters",
+        "other parameters",
+        "returns",
+        "return",
+        "yields",
+        "yield",
+        "raises",
+        "raise",
+        "exceptions",
+        "except",
+        "receives",
+        "receive",
+        "warns",
+        "warn",
+        "warnings",
+        "attributes",
+        "attrs",
+    }
+)
+
+_LIFECYCLE_BLOCK_ROLES: frozenset[str] = frozenset(
+    {
+        "versionadded",
+        "versionchanged",
+        "deprecated",
+        "experimental",
+    }
+)
+
+_CONSUMED_ROLES: frozenset[str] = _SEMANTIC_BLOCK_ROLES | _LIFECYCLE_BLOCK_ROLES
+
+
+def is_semantic_or_lifecycle_block(node: Any) -> bool:
+    """Return True if *node* is a semantic or lifecycle block extracted by asciidocstring."""
+    roles = getattr(node, "roles", None) or ()
+    for role in roles:
+        if str(role).strip().lower() in _CONSUMED_ROLES:
+            return True
+    attrs = getattr(node, "attributes", None) or {}
+    style = attrs.get("style")
+    if isinstance(style, str) and style.strip().lower() in _CONSUMED_ROLES:
+        return True
+    for key in ("1", "role"):
+        val = attrs.get(key)
+        if isinstance(val, str) and val.strip().lower() in _CONSUMED_ROLES:
+            return True
+    variant = getattr(node, "variant", None)
+    if isinstance(variant, str) and variant.strip().lower() in _LIFECYCLE_BLOCK_ROLES:
+        return True
+    has_marker = getattr(node, "has_marker", None)
+    if callable(has_marker):
+        for cand in _CONSUMED_ROLES:
+            if has_marker(cand):
+                return True
+    return False
+
+
+def iter_semantic_fields(doc: AsciiDocStringDocument) -> list[tuple[str, str]]:
+    """Build native Sphinx info-field ``(field_name, body)`` pairs from *doc*."""
+    fields: list[tuple[str, str]] = []
+
+    for param in doc.parameters:
+        fields.append((f"param {param.name}", param.description))
+        if param.type_name:
+            fields.append((f"type {param.name}", param.type_name))
+
+    for attr in doc.attributes:
+        fields.append((f"ivar {attr.name}", attr.description))
+        if attr.type_name:
+            fields.append((f"vartype {attr.name}", attr.type_name))
+
+    for rec in doc.receives:
+        body = (
+            f"({rec.type_name}) {rec.description}".strip()
+            if rec.type_name
+            else rec.description
+        )
+        fields.append(("receives", body))
+
+    for ret in doc.returns:
+        body = (
+            f"{ret.name}: {ret.description}".strip(": ")
+            if ret.name
+            else ret.description
+        )
+        fields.append(("returns", body))
+        if ret.type_name:
+            fields.append(("rtype", ret.type_name))
+
+    for yld in doc.yields:
+        body = (
+            f"{yld.name}: {yld.description}".strip(": ")
+            if yld.name
+            else yld.description
+        )
+        fields.append(("yields", body))
+        if yld.type_name and not doc.returns:
+            fields.append(("rtype", yld.type_name))
+
+    for exc in doc.raises:
+        fname = f"raises {exc.type_name}" if exc.type_name else "raises"
+        fields.append((fname, exc.description))
+
+    for warn in doc.warns:
+        fname = f"warns {warn.type_name}" if warn.type_name else "warns"
+        fields.append((fname, warn.description))
+
+    return fields
+
+
+def iter_version_directives(
+    doc: AsciiDocStringDocument,
+) -> list[tuple[str, str, str]]:
+    """Build Sphinx ``(directive, version, note)`` tuples from *doc* lifecycle models."""
+    directives: list[tuple[str, str, str]] = []
+    if doc.version_added is not None:
+        directives.append(
+            ("versionadded", doc.version_added.version, doc.version_added.note or "")
+        )
+    for vc in doc.version_changed:
+        directives.append(("versionchanged", vc.version, vc.note or ""))
+    if doc.deprecated is not None:
+        directives.append(
+            ("deprecated", doc.deprecated.version or "", doc.deprecated.reason or "")
+        )
+    return directives
+
+
+def _format_rest_field(name: str, body: str) -> str:
+    lines = body.splitlines() if body else []
+    if not lines:
+        return f":{name}:\n"
+    first = f":{name}: {lines[0].strip()}\n"
+    rest = "".join(
+        f"   {line.strip()}\n" if line.strip() else "\n" for line in lines[1:]
+    )
+    return first + rest
+
+
+def _format_rest_directive(directive: str, version: str, note: str) -> str:
+    arg = f" {version}" if version else ""
+    header = f".. {directive}::{arg}\n"
+    if not note:
+        return header + "\n"
+    body_lines = [
+        f"   {line.strip()}" if line.strip() else "" for line in note.splitlines()
+    ]
+    return header + "\n" + "\n".join(body_lines) + "\n\n"
+
+
+def _render_lazy_narrative_to_rest(doc: AsciiDocStringDocument) -> str:
+    """Render narrative and examples directly when *doc._ast* is unmaterialized."""
+    parts: list[str] = []
+    narrative = doc.description or doc.summary
+    if narrative:
+        parts.append(narrative.strip() + "\n\n")
+    for ex in doc.examples:
+        lang = ex.language or "python"
+        parts.append(f".. code-block:: {lang}\n\n")
+        indented = "\n".join(
+            f"   {line}" if line.strip() else "" for line in ex.code.splitlines()
+        )
+        parts.append(f"{indented}\n\n")
+    return "".join(parts)
 
 
 def docstring_to_rest(doc: AsciiDocStringDocument) -> str:
     """Serialize a parsed `AsciiDocStringDocument` into reStructuredText.
+
+    Emits narrative and non-semantic blocks from the AST (or directly from
+    semantic models when the AST is lazy) followed by native Sphinx info-field
+    lists and version directives.
 
     [parameters]
     `doc` (AsciiDocStringDocument):: Parsed AsciiDoc docstring document.
@@ -25,8 +202,27 @@ def docstring_to_rest(doc: AsciiDocStringDocument) -> str:
     [returns]
     `str`:: Sphinx-compatible reStructuredText string.
     """
-    visitor = ReSTSerializerVisitor()
-    return visitor.serialize(doc.ast)
+    parts: list[str] = []
+    if getattr(doc, "_ast", None) is not None:
+        visitor = ReSTSerializerVisitor(skip_semantic_blocks=True)
+        body = visitor.serialize(doc.ast).strip()
+        if body:
+            parts.append(body + "\n\n")
+    else:
+        lazy_body = _render_lazy_narrative_to_rest(doc).strip()
+        if lazy_body:
+            parts.append(lazy_body + "\n\n")
+
+    fields = iter_semantic_fields(doc)
+    if fields:
+        parts.append("".join(_format_rest_field(n, b) for n, b in fields) + "\n")
+
+    directives = iter_version_directives(doc)
+    if directives:
+        parts.append("".join(_format_rest_directive(d, v, n) for d, v, n in directives))
+
+    rendered = "".join(parts).rstrip()
+    return rendered + "\n" if rendered else "\n"
 
 
 class ReSTSerializerVisitor(NodeVisitor):
@@ -36,12 +232,13 @@ class ReSTSerializerVisitor(NodeVisitor):
     reStructuredText output with proper section adornments and directive syntax.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, skip_semantic_blocks: bool = False) -> None:
         self.output: list[str] = []
         self._indent_level = 0
         self._current_list_depth = 0
         self._footnotes: list[tuple[str | None, list[Any]]] = []
         self._footnote_ids: set[str] = set()
+        self._skip_semantic_blocks = skip_semantic_blocks
 
     def serialize(self, node: Any) -> str:
         """Reset state, walk AST, and return reST representation.
@@ -124,6 +321,8 @@ class ReSTSerializerVisitor(NodeVisitor):
 
     def visit_section(self, node: Any) -> None:
         """Render Section title with standard depth-based underline indicators."""
+        if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
+            return
         level = getattr(node, "level", 1)
         # Underline character mapping: depth 0 is Document (=), depth 1 is Section (-)
         char_map = {0: "=", 1: "-", 2: "~", 3: "^"}
@@ -141,6 +340,8 @@ class ReSTSerializerVisitor(NodeVisitor):
 
     def visit_paragraph(self, node: Any) -> None:
         """Render a plain paragraph with the current block level indentation."""
+        if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
+            return
         content = "".join(self.render_inline(inline) for inline in node.inlines)
         indent = " " * self._indent_level
 
@@ -210,8 +411,22 @@ class ReSTSerializerVisitor(NodeVisitor):
 
     def visit_descriptionlist(self, node: Any) -> None:
         """Render description lists."""
+        if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
+            return
         for item in node.items:
             self.visit(item)
+
+    def visit_open(self, node: Any) -> None:
+        """Render open blocks, skipping semantic/lifecycle blocks when configured."""
+        if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
+            return
+        self.generic_visit(node)
+
+    def visit_example(self, node: Any) -> None:
+        """Render example blocks, skipping semantic/lifecycle blocks when configured."""
+        if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
+            return
+        self.generic_visit(node)
 
     def _ensure_blank_line(self) -> None:
         """Ensure the output ends with exactly one blank line."""
@@ -244,52 +459,12 @@ class ReSTSerializerVisitor(NodeVisitor):
         self._ensure_blank_line()
 
     def visit_admonition(self, node: Any) -> None:
-        """Render standard admonition blocks or Sphinx version directives."""
-        role = ""
-        for cand in ("versionadded", "versionchanged", "deprecated"):
-            if node.has_marker(cand):
-                role = cand
-                break
-
+        """Render standard admonition blocks."""
+        if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
+            return
         indent = " " * self._indent_level
-        if role in ("versionadded", "versionchanged", "deprecated"):
-            version = ""
-            title_text = getattr(node, "title_text", None)
-            if not title_text and hasattr(node, "title") and node.title:
-                title_text = "".join(
-                    self.render_inline(inl)
-                    for inl in getattr(node.title, "inlines", [])
-                )
-            if title_text:
-                match = re.search(
-                    r"(?:version\s+|v\s*)?([0-9]+(?:\.[0-9a-zA-Z_-]+)*)",
-                    title_text,
-                    re.IGNORECASE,
-                )
-                if match:
-                    version = match.group(1).rstrip(".,;:").strip()
-                else:
-                    version = title_text.strip()
-            if not version:
-                node_text = getattr(node, "plain_text", "")
-                if not node_text:
-                    node_text = " ".join(
-                        getattr(b, "plain_text", "")
-                        for b in getattr(node, "blocks", [])
-                    )
-                match = re.search(
-                    r"(?:version\s+|v\s*)?([0-9]+(?:\.[0-9a-zA-Z_-]+)*)",
-                    node_text,
-                    re.IGNORECASE,
-                )
-                if match:
-                    version = match.group(1).rstrip(".,;:").strip()
-
-            arg = f" {version}" if version else ""
-            self.output.append(f"{indent}.. {role}::{arg}\n\n")
-        else:
-            variant = getattr(node, "variant", "note").lower()
-            self.output.append(f"{indent}.. {variant}::\n\n")
+        variant = getattr(node, "variant", "note").lower()
+        self.output.append(f"{indent}.. {variant}::\n\n")
 
         old_indent = self._indent_level
         self._indent_level += 3
