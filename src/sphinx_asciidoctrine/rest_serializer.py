@@ -2,9 +2,30 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from asciidoctrine.nodes import NodeVisitor
+from asciidoctrine.nodes import (
+    Admonition,
+    DescriptionList,
+    DescriptionListItem,
+    Document,
+    Example,
+    Listing,
+    ListItem,
+    Node,
+    NodeVisitor,
+    Open,
+    Paragraph,
+    Ref,
+    Section,
+    Span,
+    Table,
+    Text,
+    ThematicBreak,
+)
+from asciidoctrine.nodes import (
+    List as ASTList,
+)
 
 if TYPE_CHECKING:
     from asciidocstring import AsciiDocStringDocument
@@ -55,13 +76,12 @@ _LIFECYCLE_BLOCK_ROLES: frozenset[str] = frozenset(
 _CONSUMED_ROLES: frozenset[str] = _SEMANTIC_BLOCK_ROLES | _LIFECYCLE_BLOCK_ROLES
 
 
-def is_semantic_or_lifecycle_block(node: Any) -> bool:
+def is_semantic_or_lifecycle_block(node: Node) -> bool:
     """Return True if *node* is a semantic or lifecycle block extracted by asciidocstring."""
-    roles = getattr(node, "roles", None) or ()
-    for role in roles:
-        if str(role).strip().lower() in _CONSUMED_ROLES:
+    for role in node.roles:
+        if role.strip().lower() in _CONSUMED_ROLES:
             return True
-    attrs = getattr(node, "attributes", None) or {}
+    attrs = node.attributes
     style = attrs.get("style")
     if isinstance(style, str) and style.strip().lower() in _CONSUMED_ROLES:
         return True
@@ -69,14 +89,14 @@ def is_semantic_or_lifecycle_block(node: Any) -> bool:
         val = attrs.get(key)
         if isinstance(val, str) and val.strip().lower() in _CONSUMED_ROLES:
             return True
-    variant = getattr(node, "variant", None)
-    if isinstance(variant, str) and variant.strip().lower() in _LIFECYCLE_BLOCK_ROLES:
+    if (
+        isinstance(node, Admonition)
+        and node.variant.strip().lower() in _LIFECYCLE_BLOCK_ROLES
+    ):
         return True
-    has_marker = getattr(node, "has_marker", None)
-    if callable(has_marker):
-        for cand in _CONSUMED_ROLES:
-            if has_marker(cand):
-                return True
+    for cand in _CONSUMED_ROLES:
+        if node.has_marker(cand):
+            return True
     return False
 
 
@@ -236,15 +256,15 @@ class ReSTSerializerVisitor(NodeVisitor):
         self.output: list[str] = []
         self._indent_level = 0
         self._current_list_depth = 0
-        self._footnotes: list[tuple[str | None, list[Any]]] = []
+        self._footnotes: list[tuple[str | None, list[Node]]] = []
         self._footnote_ids: set[str] = set()
         self._skip_semantic_blocks = skip_semantic_blocks
 
-    def serialize(self, node: Any) -> str:
+    def serialize(self, node: Node) -> str:
         """Reset state, walk AST, and return reST representation.
 
         [parameters]
-        `node` (Any):: The root AST node or document hierarchy to serialize.
+        `node` (Node):: The root AST node or document hierarchy to serialize.
 
         [returns]
         `str`:: Sphinx-compatible reStructuredText string.
@@ -268,48 +288,53 @@ class ReSTSerializerVisitor(NodeVisitor):
         # Strip excess trailing newlines from end of document
         return "".join(self.output).rstrip() + "\n"
 
-    def render_inline(self, node: Any) -> str:
+    def render_inline(self, node: Node) -> str:
         """Recursively render inline nodes and format their styles.
 
         [parameters]
-        `node` (Any):: Inline AST node to render as formatted text.
+        `node` (Node):: Inline AST node to render as formatted text.
 
         [returns]
         `str`:: Formatted reStructuredText inline string representation.
         """
-        if node.name == "text":
-            return str(node.value)
-        elif node.name == "span":
-            content = "".join(self.render_inline(sub) for sub in node.inlines)
-            if node.variant == "strong":
-                return f"**{content}**"
-            elif node.variant == "emphasis":
-                return f"*{content}*"
-            elif node.variant == "code":
-                return f"``{content}``"
-            return content
-        elif node.name == "ref":
-            variant = getattr(node, "variant", "")
-            if variant == "footnote":
-                target = getattr(node, "target", "")
-                if target:
-                    if node.inlines:
-                        if target not in self._footnote_ids:
-                            self._footnote_ids.add(target)
-                            self._footnotes.append((target, node.inlines))
-                    return f"[{target}]_"
-                else:
-                    self._footnotes.append((None, node.inlines))
-                    return "[#]_"
-            else:
-                content = "".join(self.render_inline(sub) for sub in node.inlines)
-                target = getattr(node, "target", "")
-                return f"`{content} <{target}>`_"
+        if isinstance(node, Text):
+            return self._render_inline_text(node)
+        if isinstance(node, Span):
+            return self._render_inline_span(node)
+        if isinstance(node, Ref):
+            return self._render_inline_ref(node)
         return ""
 
-    def visit_document(self, node: Any) -> None:
+    def _render_inline_text(self, node: Text) -> str:
+        return str(node.value)
+
+    def _render_inline_span(self, node: Span) -> str:
+        content = "".join(self.render_inline(sub) for sub in node.inlines)
+        if node.variant == "strong":
+            return f"**{content}**"
+        if node.variant == "emphasis":
+            return f"*{content}*"
+        if node.variant == "code":
+            return f"``{content}``"
+        return content
+
+    def _render_inline_ref(self, node: Ref) -> str:
+        if node.variant == "footnote":
+            target = node.target
+            if target:
+                if node.inlines:
+                    if target not in self._footnote_ids:
+                        self._footnote_ids.add(target)
+                        self._footnotes.append((target, node.inlines))
+                return f"[{target}]_"
+            self._footnotes.append((None, node.inlines))
+            return "[#]_"
+        content = "".join(self.render_inline(sub) for sub in node.inlines)
+        return f"`{content} <{node.target}>`_"
+
+    def visit_document(self, node: Document) -> None:
         """Render Document header title and traverse block content."""
-        if hasattr(node, "header") and node.header and node.header.title:
+        if node.header and node.header.title:
             title_text = "".join(
                 self.render_inline(inline) for inline in node.header.title.inlines
             )
@@ -319,11 +344,11 @@ class ReSTSerializerVisitor(NodeVisitor):
         for block in node.blocks:
             self.visit(block)
 
-    def visit_section(self, node: Any) -> None:
+    def visit_section(self, node: Section) -> None:
         """Render Section title with standard depth-based underline indicators."""
         if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
             return
-        level = getattr(node, "level", 1)
+        level = node.level
         # Underline character mapping: depth 0 is Document (=), depth 1 is Section (-)
         char_map = {0: "=", 1: "-", 2: "~", 3: "^"}
         underline_char = char_map.get(level, "-")
@@ -338,7 +363,7 @@ class ReSTSerializerVisitor(NodeVisitor):
         for block in node.blocks:
             self.visit(block)
 
-    def visit_paragraph(self, node: Any) -> None:
+    def visit_paragraph(self, node: Paragraph) -> None:
         """Render a plain paragraph with the current block level indentation."""
         if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
             return
@@ -356,10 +381,9 @@ class ReSTSerializerVisitor(NodeVisitor):
         indented_content = "\n".join(lines)
         self.output.append(f"{indented_content}\n\n")
 
-    def visit_listing(self, node: Any) -> None:
+    def visit_listing(self, node: Listing) -> None:
         """Render code block listing using Sphinx-standard code-block directives."""
-        attrs = node.attributes or {}
-        lang = attrs.get("language", "python")
+        lang = node.attributes.get("language", "python")
 
         content = node.plain_text
 
@@ -376,7 +400,7 @@ class ReSTSerializerVisitor(NodeVisitor):
         body = "\n".join(indented_lines)
         self.output.append(f"{body}\n\n")
 
-    def visit_list(self, node: Any) -> None:
+    def visit_list(self, node: ASTList) -> None:
         """Render bullets and handle list level nesting contexts."""
         old_depth = self._current_list_depth
         self._current_list_depth += 1
@@ -387,17 +411,17 @@ class ReSTSerializerVisitor(NodeVisitor):
         self._current_list_depth = old_depth
         self._ensure_blank_line()
 
-    def visit_listitem(self, node: Any) -> None:
+    def visit_listitem(self, node: ListItem) -> None:
         """Render list item formatting, preserving ordered vs unordered marker."""
         indent_size = (self._current_list_depth - 1) * 2
         indent = " " * indent_size
 
         content = ""
-        if hasattr(node, "principal") and node.principal:
+        if node.principal:
             content = "".join(self.render_inline(inline) for inline in node.principal)
 
-        marker = getattr(node, "marker", "*") or "*"
-        is_ordered = marker.startswith(".") or (marker and marker[0].isdigit())
+        marker = node.marker or "*"
+        is_ordered = marker.startswith(".") or marker[0].isdigit()
         bullet = "#." if is_ordered else "*"
 
         self.output.append(f"{indent}{bullet} {content}\n")
@@ -409,20 +433,20 @@ class ReSTSerializerVisitor(NodeVisitor):
             self.visit(block)
         self._indent_level = old_indent
 
-    def visit_descriptionlist(self, node: Any) -> None:
+    def visit_descriptionlist(self, node: DescriptionList) -> None:
         """Render description lists."""
         if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
             return
         for item in node.items:
             self.visit(item)
 
-    def visit_open(self, node: Any) -> None:
+    def visit_open(self, node: Open) -> None:
         """Render open blocks, skipping semantic/lifecycle blocks when configured."""
         if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
             return
         self.generic_visit(node)
 
-    def visit_example(self, node: Any) -> None:
+    def visit_example(self, node: Example) -> None:
         """Render example blocks, skipping semantic/lifecycle blocks when configured."""
         if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
             return
@@ -444,7 +468,7 @@ class ReSTSerializerVisitor(NodeVisitor):
         elif trailing_newlines == 1:
             self.output.append("\n")
 
-    def visit_descriptionlistitem(self, node: Any) -> None:
+    def visit_descriptionlistitem(self, node: DescriptionListItem) -> None:
         """Render a single description list item (definition)."""
         for term in node.terms:
             term_text = "".join(self.render_inline(inline) for inline in term.inlines)
@@ -458,50 +482,45 @@ class ReSTSerializerVisitor(NodeVisitor):
         self._indent_level = old_indent
         self._ensure_blank_line()
 
-    def visit_admonition(self, node: Any) -> None:
+    def visit_admonition(self, node: Admonition) -> None:
         """Render standard admonition blocks."""
         if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
             return
         indent = " " * self._indent_level
-        variant = getattr(node, "variant", "note").lower()
+        variant = node.variant.lower()
         self.output.append(f"{indent}.. {variant}::\n\n")
 
         old_indent = self._indent_level
         self._indent_level += 3
-        for block in getattr(node, "blocks", []):
+        for block in node.blocks:
             self.visit(block)
         self._indent_level = old_indent
 
-    def visit_thematic_break(self, node: Any) -> None:
+    def visit_thematic_break(self, node: ThematicBreak) -> None:
         """Render thematic breaks (horizontal lines)."""
         indent = " " * self._indent_level
         self.output.append(f"{indent}----\n\n")
 
-    def visit_table(self, node: Any) -> None:
+    def visit_table(self, node: Table) -> None:
         """Render table blocks using Sphinx list-table directives."""
         indent = " " * self._indent_level
         title = ""
-        if getattr(node, "title_text", None):
+        if node.title_text:
             title = f" {node.title_text}"
-        elif hasattr(node, "title") and node.title:
-            title_text = "".join(
-                self.render_inline(inl) for inl in getattr(node.title, "inlines", [])
-            )
+        elif node.title:
+            title_text = "".join(self.render_inline(inl) for inl in node.title.inlines)
             title = f" {title_text}"
 
         self.output.append(f"{indent}.. list-table::{title}\n\n")
 
-        rows = getattr(node, "rows", [])
         body_indent = " " * (self._indent_level + 3)
         continuation_indent = body_indent + "    "
 
-        for _row_idx, row in enumerate(rows):
-            cells = getattr(row, "cells", [])
-            for col_idx, cell in enumerate(cells):
-                cell_blocks = getattr(cell, "blocks", [])
+        for _row_idx, row in enumerate(node.rows):
+            for col_idx, cell in enumerate(row.cells):
                 cell_parts = []
-                for b in cell_blocks:
-                    inlines = getattr(b, "inlines", [])
+                for b in cell.blocks:
+                    inlines = b.get_child_collections().get("inlines", ())
                     cell_parts.append(
                         "".join(self.render_inline(inl) for inl in inlines).strip()
                     )

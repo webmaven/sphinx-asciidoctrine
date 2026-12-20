@@ -11,7 +11,10 @@ from asciidoctrine.footnotes import FootnoteEntry, FootnoteRegistry
 from asciidoctrine.loader import FileProvider
 from asciidoctrine.nodes import (
     Admonition,
+    AttributeEntry,
+    Attributes,
     Audio,
+    Author,
     Break,
     Button,
     Callout,
@@ -24,8 +27,10 @@ from asciidoctrine.nodes import (
     DiscreteHeading,
     Docinfo,
     Document,
+    Header,
     Icon,
     Image,
+    Include,
     IndexTerm,
     InlineImage,
     InlinePassthrough,
@@ -36,10 +41,12 @@ from asciidoctrine.nodes import (
     Menu,
     NodeVisitor,
     Open,
+    PageBreak,
     Paragraph,
     Passthrough,
     Quote,
     Ref,
+    Revision,
     Section,
     Sidebar,
     Span,
@@ -98,11 +105,14 @@ class DocutilsRenderer(NodeVisitor):
     ----
     """
 
+    _cell_style: str | None = None
+
     def __init__(self, document: nodes.document):
         self.document = document
         self.current_node: nodes.Element = document
         self.footnotes: list[nodes.footnote] = []
         self.footnote_registry = FootnoteRegistry()
+        self._cell_style = None
 
     @contextmanager
     def _push_parent(
@@ -122,7 +132,7 @@ class DocutilsRenderer(NodeVisitor):
         self.footnotes = []
         self.footnote_registry.reset()
 
-        if hasattr(node, "docinfo") and node.docinfo and node.docinfo.head_content:
+        if node.docinfo and node.docinfo.head_content:
             self.document += nodes.raw("", node.docinfo.head_content, format="html")
 
         if node.header and (header_title := node.header.title):
@@ -142,11 +152,11 @@ class DocutilsRenderer(NodeVisitor):
             for block in node.blocks:
                 self.visit(block)
 
-        if hasattr(node, "docinfo") and node.docinfo and node.docinfo.footer_content:
+        if node.docinfo and node.docinfo.footer_content:
             self.document += nodes.raw("", node.docinfo.footer_content, format="html")
 
         entries: list[FootnoteEntry] = self.footnote_registry.footnotes or list(
-            getattr(node, "footnotes", ())
+            node.footnotes
         )
         for fn in entries:
             fn_node = self._build_footnote_node(fn)
@@ -171,14 +181,9 @@ class DocutilsRenderer(NodeVisitor):
             section["ids"].append(node.attributes["id"])
         self.document.set_id(section)
 
-        depth = (
-            node.absolute_level
-            if getattr(node, "absolute_level", None) is not None
-            else getattr(node, "level", None)
-        )
-        if depth is not None:
-            section["classes"].append(f"level-{depth}")
-            section["level"] = depth
+        depth = node.absolute_level if node.absolute_level is not None else node.level
+        section["classes"].append(f"level-{depth}")
+        section["level"] = depth
 
         title = nodes.title()
         with self._push_parent(title):
@@ -205,14 +210,9 @@ class DocutilsRenderer(NodeVisitor):
         `node`:: The `DiscreteHeading` AST node to render.
         """
         rubric = nodes.rubric()
-        depth = (
-            node.absolute_level
-            if getattr(node, "absolute_level", None) is not None
-            else getattr(node, "level", None)
-        )
-        if depth is not None:
-            rubric["classes"].append(f"level-{depth}")
-            rubric["level"] = depth
+        depth = node.absolute_level if node.absolute_level is not None else node.level
+        rubric["classes"].append(f"level-{depth}")
+        rubric["level"] = depth
         with self._push_parent(rubric, append=True):
             if node.title:
                 for inline in node.title.inlines:
@@ -220,7 +220,7 @@ class DocutilsRenderer(NodeVisitor):
 
     def visit_paragraph(self, node: Paragraph) -> None:
         para = nodes.paragraph()
-        style = getattr(self, "_cell_style", None)
+        style = self._cell_style
         wrapper: nodes.Element | None = None
         if style in ("s", "h"):
             wrapper = nodes.strong()
@@ -330,15 +330,15 @@ class DocutilsRenderer(NodeVisitor):
         if node.variant == "ordered":
             list_node = nodes.enumerated_list()
             numeration = (
-                getattr(node, "numeration", None)
-                or getattr(node, "attributes", {}).get("numeration")
-                or getattr(node, "attributes", {}).get("style")
+                node.numeration
+                or node.attributes.get("numeration")
+                or node.attributes.get("style")
             )
             if numeration:
                 list_node["enumtype"] = numeration
 
-            start = getattr(node, "start", None)
-            if start is None and "start" in getattr(node, "attributes", {}):
+            start = node.start
+            if start is None and "start" in node.attributes:
                 try:
                     start = int(node.attributes["start"])
                 except (ValueError, TypeError):
@@ -347,10 +347,9 @@ class DocutilsRenderer(NodeVisitor):
                 list_node["start"] = start
 
             is_reversed = (
-                getattr(node, "reversed", False)
-                or "reversed"
-                in str(getattr(node, "attributes", {}).get("options", "")).split(",")
-                or getattr(node, "attributes", {}).get("reversed") is not None
+                node.reversed
+                or "reversed" in str(node.attributes.get("options", "")).split(",")
+                or node.attributes.get("reversed") is not None
             )
             if is_reversed:
                 list_node["classes"].append("reversed")
@@ -358,7 +357,7 @@ class DocutilsRenderer(NodeVisitor):
             list_node = nodes.bullet_list()
 
         # Add classes if this list is a checklist
-        if any(getattr(item, "checked", None) is not None for item in node.items):
+        if any(item.checked is not None for item in node.items):
             list_node["classes"].append("checklist")
             list_node["classes"].append("task-list")
 
@@ -371,9 +370,7 @@ class DocutilsRenderer(NodeVisitor):
         # Find max cols correctly based on sum of colspans
         max_cols = 0
         for row in node.rows:
-            max_cols = max(
-                max_cols, sum(getattr(cell, "colspan", 1) or 1 for cell in row.cells)
-            )
+            max_cols = max(max_cols, sum(cell.colspan or 1 for cell in row.cells))
         if max_cols == 0:
             max_cols = 1
 
@@ -409,18 +406,18 @@ class DocutilsRenderer(NodeVisitor):
 
     def visit_cell(self, node: TableCell) -> None:
         entry = nodes.entry()
-        if getattr(node, "colspan", 1) > 1:
+        if node.colspan > 1:
             entry["morecols"] = node.colspan - 1
-        if getattr(node, "rowspan", 1) > 1:
+        if node.rowspan > 1:
             entry["morerows"] = node.rowspan - 1
 
-        if getattr(node, "halign", None):
+        if node.halign:
             entry["align"] = node.halign
-        if getattr(node, "valign", None):
+        if node.valign:
             entry["valign"] = node.valign
 
-        old_style = getattr(self, "_cell_style", None)
-        self._cell_style = getattr(node, "style", None)
+        old_style = self._cell_style
+        self._cell_style = node.style
         try:
             with self._push_parent(entry, append=True):
                 for block in node.blocks:
@@ -480,15 +477,18 @@ class DocutilsRenderer(NodeVisitor):
         self.current_node += item
 
     def visit_descriptionlistterm(
-        self, node: DescriptionListTerm, **kwargs: Any
+        self,
+        node: DescriptionListTerm,
+        parent: nodes.Element | None = None,
+        **kwargs: Any,
     ) -> None:
         term = nodes.term()
         with self._push_parent(term):
             for inline in node.inlines:
                 self.visit(inline)
 
-        if "parent" in kwargs:
-            kwargs["parent"] += term
+        if parent is not None:
+            parent += term
         else:
             self.current_node += term
 
@@ -563,19 +563,15 @@ class DocutilsRenderer(NodeVisitor):
         if isinstance(node, InlinePassthrough):
             content = node.value
         else:
-            content = "".join(
-                [getattr(n, "value", "") for n in node.inlines if hasattr(n, "value")]
-            )
+            content = "".join(n.plain_text for n in node.inlines)
         # Using raw node for passthrough
         self.current_node += nodes.raw("", content, format="html")
 
-    def visit_stem(self, node: Stem) -> None:
+    def visit_stem(self, node: Stem | InlineStem) -> None:
         if isinstance(node, InlineStem):
             self.visit_inlinestem(node)
             return
-        content = "".join(
-            [getattr(n, "value", "") for n in node.inlines if hasattr(n, "value")]
-        )
+        content = "".join(n.plain_text for n in node.inlines)
         if node.variant == "asciimath":
             import asciimath2mathml
 
@@ -602,7 +598,7 @@ class DocutilsRenderer(NodeVisitor):
         self.current_node += math
 
     def visit_admonition(self, node: Admonition) -> None:
-        mapping: Any = {
+        mapping: dict[str, type[nodes.Element]] = {
             "note": nodes.note,
             "tip": nodes.tip,
             "important": nodes.important,
@@ -711,25 +707,25 @@ class DocutilsRenderer(NodeVisitor):
             for block in node.blocks:
                 self.visit(block)
 
-    def visit_header(self, node: Any) -> None:
+    def visit_header(self, node: Header) -> None:
         pass
 
-    def visit_author(self, node: Any) -> None:
+    def visit_author(self, node: Author) -> None:
         self.generic_visit(node)
 
-    def visit_revision(self, node: Any) -> None:
+    def visit_revision(self, node: Revision) -> None:
         self.generic_visit(node)
 
-    def visit_page_break(self, node: Any) -> None:
+    def visit_page_break(self, node: PageBreak) -> None:
         self.current_node += nodes.raw("", "<!-- page break -->", format="html")
 
-    def visit_attribute_entry(self, node: Any) -> None:
+    def visit_attribute_entry(self, node: AttributeEntry) -> None:
         pass
 
-    def visit_attributes(self, node: Any) -> None:
+    def visit_attributes(self, node: Attributes) -> None:
         pass
 
-    def visit_include(self, node: Any) -> None:
+    def visit_include(self, node: Include) -> None:
         pass
 
     def visit_collapsible(self, node: Collapsible) -> None:
