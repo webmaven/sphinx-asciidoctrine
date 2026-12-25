@@ -426,6 +426,33 @@ def test_passthrough_stem_and_media_conversion():
     assert isinstance(video_node, nodes.raw)
     assert "clip.mp4" in video_node.astext()
 
+    # Audio & Video escape HTML / comment breakout payloads
+    malicious_media = (
+        "audio::bad.mp3--><script>alert(1)</script><!--[]\n\n"
+        "video::bad.mp4--><img/src=x>[]\n"
+    )
+    doc_mal = asciidoc_to_docutils(malicious_media)
+    audio_raw = doc_mal[0].astext()
+    video_raw = doc_mal[1].astext()
+    assert "<script>" not in audio_raw
+    assert audio_raw.startswith("<!-- audio: ") and audio_raw.endswith(" -->")
+    assert "-->" not in audio_raw[len("<!-- audio: ") : -len(" -->")]
+    assert "<img" not in video_raw
+    assert video_raw.startswith("<!-- video: ") and video_raw.endswith(" -->")
+    assert "-->" not in video_raw[len("<!-- video: ") : -len(" -->")]
+
+    # Multi-role Span uses node.roles
+    doc_span = asciidoc_to_docutils("[.lead.red]#highlighted text#\n")
+    inlines = list(doc_span.findall(nodes.inline))
+    assert any("lead" in n["classes"] and "red" in n["classes"] for n in inlines)
+
+    # Listing sets literal['language'] for Sphinx Pygments highlighting parity
+    doc_listing = asciidoc_to_docutils("[source,python]\n----\nx = 1\n----\n")
+    lit = doc_listing[0]
+    assert isinstance(lit, nodes.literal_block)
+    assert lit.get("language") == "python"
+    assert "python" in lit["classes"]
+
     # Passthrough
     source_pass = "++++\n<div id='raw'>passthrough</div>\n++++"
     doc_pass = asciidoc_to_docutils(source_pass)

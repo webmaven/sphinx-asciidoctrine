@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from asciidoctrine.nodes import (
     Admonition,
+    Break,
+    Button,
+    Callout,
     DescriptionList,
     DescriptionListItem,
     Document,
     Example,
+    Icon,
+    IndexTerm,
+    InlineImage,
+    InlinePassthrough,
+    InlineStem,
+    Kbd,
     Listing,
     ListItem,
+    Menu,
     Node,
     NodeVisitor,
     Open,
@@ -241,6 +252,15 @@ def docstring_to_rest(doc: AsciiDocStringDocument) -> str:
     if directives:
         parts.append("".join(_format_rest_directive(d, v, n) for d, v, n in directives))
 
+    if doc.is_experimental:
+        parts.append(
+            _format_rest_directive(
+                "warning",
+                "",
+                "Experimental: This API is experimental and subject to change.",
+            )
+        )
+
     rendered = "".join(parts).rstrip()
     return rendered + "\n" if rendered else "\n"
 
@@ -258,6 +278,7 @@ class ReSTSerializerVisitor(NodeVisitor):
         self._current_list_depth = 0
         self._footnotes: list[tuple[str | None, list[Node]]] = []
         self._footnote_ids: set[str] = set()
+        self._inline_images: list[tuple[str, str, str]] = []
         self._skip_semantic_blocks = skip_semantic_blocks
 
     def serialize(self, node: Node) -> str:
@@ -274,12 +295,20 @@ class ReSTSerializerVisitor(NodeVisitor):
         self._current_list_depth = 0
         self._footnotes = []
         self._footnote_ids = set()
+        self._inline_images = []
         self.visit(node)
+
+        if self._inline_images:
+            self.output.append("\n")
+            for sub_name, target, alt in self._inline_images:
+                self.output.append(f".. |{sub_name}| image:: {target}\n")
+                if alt:
+                    self.output.append(f"   :alt: {alt}\n")
 
         if self._footnotes:
             self.output.append("\n")
             for fn_id, inlines in self._footnotes:
-                content = "".join(self.render_inline(sub) for sub in inlines)
+                content = self._render_inlines(inlines)
                 if fn_id:
                     self.output.append(f".. [{fn_id}] {content}\n")
                 else:
@@ -287,6 +316,17 @@ class ReSTSerializerVisitor(NodeVisitor):
 
         # Strip excess trailing newlines from end of document
         return "".join(self.output).rstrip() + "\n"
+
+    def _render_inlines(self, inlines: Sequence[Node]) -> str:
+        """Render a sequence of inline nodes without duplicating break newlines."""
+        parts: list[str] = []
+        for idx, sub in enumerate(inlines):
+            if isinstance(sub, Break):
+                nxt = inlines[idx + 1] if idx + 1 < len(inlines) else None
+                if isinstance(nxt, Text) and nxt.value.startswith("\n"):
+                    continue
+            parts.append(self.render_inline(sub))
+        return "".join(parts)
 
     def render_inline(self, node: Node) -> str:
         """Recursively render inline nodes and format their styles.
@@ -303,19 +343,55 @@ class ReSTSerializerVisitor(NodeVisitor):
             return self._render_inline_span(node)
         if isinstance(node, Ref):
             return self._render_inline_ref(node)
-        return ""
+        if isinstance(node, InlineStem):
+            if not node.value:
+                return ""
+            if node.variant in ("latexmath", "latex"):
+                return f":math:`{node.value}`"
+            return f"``{node.value}``"
+        if isinstance(node, InlinePassthrough):
+            if node.value:
+                return str(node.value)
+            return self._render_inlines(node.inlines)
+        if isinstance(node, InlineImage):
+            sub_name = f"img_{len(self._inline_images) + 1}"
+            self._inline_images.append((sub_name, node.target, node.alt))
+            return f"|{sub_name}|"
+        if isinstance(node, Icon):
+            return node.alt or f"``{node.target}``"
+        if isinstance(node, Kbd):
+            return f":kbd:`{'+'.join(node.value)}`"
+        if isinstance(node, Button):
+            return f":guilabel:`{node.value}`"
+        if isinstance(node, Menu):
+            menu_parts = [node.menu, *node.items]
+            return f":menuselection:`{' --> '.join(menu_parts)}`"
+        if isinstance(node, Callout):
+            return f"({node.value})"
+        if isinstance(node, Break):
+            return "\n"
+        if isinstance(node, IndexTerm):
+            if node.variant == "flow_double":
+                return self._render_inlines(node.inlines) or node.primary
+            joined = "; ".join(t for t in node.terms if t)
+            return f":index:`{joined}`" if joined else ""
+        return node.plain_text if isinstance(node, Node) else ""
 
     def _render_inline_text(self, node: Text) -> str:
         return str(node.value)
 
     def _render_inline_span(self, node: Span) -> str:
-        content = "".join(self.render_inline(sub) for sub in node.inlines)
+        content = self._render_inlines(node.inlines)
         if node.variant == "strong":
             return f"**{content}**"
         if node.variant == "emphasis":
             return f"*{content}*"
         if node.variant == "code":
             return f"``{content}``"
+        if node.variant == "superscript":
+            return f":sup:`{content}`"
+        if node.variant == "subscript":
+            return f":sub:`{content}`"
         return content
 
     def _render_inline_ref(self, node: Ref) -> str:
@@ -329,15 +405,13 @@ class ReSTSerializerVisitor(NodeVisitor):
                 return f"[{target}]_"
             self._footnotes.append((None, node.inlines))
             return "[#]_"
-        content = "".join(self.render_inline(sub) for sub in node.inlines)
+        content = self._render_inlines(node.inlines)
         return f"`{content} <{node.target}>`_"
 
     def visit_document(self, node: Document) -> None:
         """Render Document header title and traverse block content."""
         if node.header and node.header.title:
-            title_text = "".join(
-                self.render_inline(inline) for inline in node.header.title.inlines
-            )
+            title_text = self._render_inlines(node.header.title.inlines)
             underline = "=" * len(title_text)
             self.output.append(f"{title_text}\n{underline}\n\n")
 
@@ -354,9 +428,7 @@ class ReSTSerializerVisitor(NodeVisitor):
         underline_char = char_map.get(level, "-")
 
         if node.title:
-            title_text = "".join(
-                self.render_inline(inline) for inline in node.title.inlines
-            )
+            title_text = self._render_inlines(node.title.inlines)
             underline = underline_char * len(title_text)
             self.output.append(f"{title_text}\n{underline}\n\n")
 
@@ -367,7 +439,7 @@ class ReSTSerializerVisitor(NodeVisitor):
         """Render a plain paragraph with the current block level indentation."""
         if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
             return
-        content = "".join(self.render_inline(inline) for inline in node.inlines)
+        content = self._render_inlines(node.inlines)
         indent = " " * self._indent_level
 
         lines = []
@@ -418,7 +490,7 @@ class ReSTSerializerVisitor(NodeVisitor):
 
         content = ""
         if node.principal:
-            content = "".join(self.render_inline(inline) for inline in node.principal)
+            content = self._render_inlines(node.principal)
 
         marker = node.marker or "*"
         is_ordered = marker.startswith(".") or marker[0].isdigit()
@@ -471,7 +543,7 @@ class ReSTSerializerVisitor(NodeVisitor):
     def visit_descriptionlistitem(self, node: DescriptionListItem) -> None:
         """Render a single description list item (definition)."""
         for term in node.terms:
-            term_text = "".join(self.render_inline(inline) for inline in term.inlines)
+            term_text = self._render_inlines(term.inlines)
             self.output.append(f"{term_text}\n")
 
         old_indent = self._indent_level
@@ -501,6 +573,22 @@ class ReSTSerializerVisitor(NodeVisitor):
         indent = " " * self._indent_level
         self.output.append(f"{indent}----\n\n")
 
+    def _serialize_embedded_block(self, block: Node) -> str:
+        """Serialize *block* into a temporary buffer while sharing document footnotes/images."""
+        saved_output = self.output
+        saved_indent = self._indent_level
+        saved_list_depth = self._current_list_depth
+        self.output = []
+        self._indent_level = 0
+        self._current_list_depth = 0
+        try:
+            self.visit(block)
+            return "".join(self.output).strip()
+        finally:
+            self.output = saved_output
+            self._indent_level = saved_indent
+            self._current_list_depth = saved_list_depth
+
     def visit_table(self, node: Table) -> None:
         """Render table blocks using Sphinx list-table directives."""
         indent = " " * self._indent_level
@@ -508,29 +596,39 @@ class ReSTSerializerVisitor(NodeVisitor):
         if node.title_text:
             title = f" {node.title_text}"
         elif node.title:
-            title_text = "".join(self.render_inline(inl) for inl in node.title.inlines)
+            title_text = self._render_inlines(node.title.inlines)
             title = f" {title_text}"
 
-        self.output.append(f"{indent}.. list-table::{title}\n\n")
+        sections = node.partition_rows()
+        self.output.append(f"{indent}.. list-table::{title}\n")
+        if sections.header:
+            self.output.append(f"{indent}   :header-rows: {len(sections.header)}\n")
+        self.output.append("\n")
 
         body_indent = " " * (self._indent_level + 3)
         continuation_indent = body_indent + "    "
 
-        for _row_idx, row in enumerate(node.rows):
+        all_rows = (*sections.header, *sections.body, *sections.footer)
+        for row in all_rows:
             for col_idx, cell in enumerate(row.cells):
-                cell_parts = []
+                cell_parts: list[str] = []
                 for b in cell.blocks:
-                    inlines = b.get_child_collections().get("inlines", ())
-                    cell_parts.append(
-                        "".join(self.render_inline(inl) for inl in inlines).strip()
-                    )
-                cell_text = " ".join(cell_parts).strip()
+                    if isinstance(b, Paragraph):
+                        rendered = self._render_inlines(b.inlines).strip()
+                    else:
+                        rendered = self._serialize_embedded_block(b)
+                    if rendered:
+                        cell_parts.append(rendered)
+                cell_text = "\n\n".join(cell_parts).strip()
                 prefix = "* - " if col_idx == 0 else "  - "
                 lines = cell_text.splitlines()
                 if lines:
                     self.output.append(f"{body_indent}{prefix}{lines[0]}\n")
                     for extra_line in lines[1:]:
-                        self.output.append(f"{continuation_indent}{extra_line}\n")
+                        if extra_line:
+                            self.output.append(f"{continuation_indent}{extra_line}\n")
+                        else:
+                            self.output.append("\n")
                 else:
                     self.output.append(f"{body_indent}{prefix}\n")
         self.output.append("\n")

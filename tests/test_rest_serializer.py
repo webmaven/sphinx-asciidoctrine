@@ -546,3 +546,138 @@ Notes:
     assert "Compute weighted score." in du_text
     assert "Scores are clamped to the unit interval before weighting." in du_text
     assert du_text.count("Raw score value.") == 1
+
+
+def test_experimental_notice_emitted_in_autodoc_and_autodoc2() -> None:
+    """[experimental] / :experimental: emits warnings in both reST and Docutils pipelines."""
+    import docutils.core
+    from docutils import nodes as du_nodes
+    from docutils.frontend import get_default_settings
+    from docutils.utils import new_document
+
+    from sphinx_asciidoctrine.parser import render_docstring_to_docutils
+
+    docstring = """
+        Beta helper function.
+
+        :experimental:
+        """
+    doc = asciidocstring.parse(docstring)
+    assert doc.is_experimental is True
+
+    # 1. autodoc (reST)
+    rest = docstring_to_rest(doc)
+    assert ".. warning::" in rest
+    assert "Experimental" in rest
+    settings = {"warning_stream": None, "halt_level": 2}
+    docutils.core.publish_parts(rest, writer_name="html", settings_overrides=settings)
+
+    # 2. autodoc2 (Docutils)
+    du_doc = new_document("<docstring>", settings=get_default_settings())
+    render_docstring_to_docutils(doc, du_doc)
+    warnings = list(du_doc.findall(du_nodes.warning))
+    assert len(warnings) == 1
+    assert "Experimental" in warnings[0].astext()
+
+
+def test_rest_serializer_all_inline_node_types() -> None:
+    """ReSTSerializerVisitor renders every InlineNode subtype without silent drops."""
+    from asciidoctrine.nodes import (
+        Break,
+        Button,
+        Callout,
+        Document,
+        Icon,
+        IndexTerm,
+        InlineImage,
+        InlinePassthrough,
+        InlineStem,
+        Kbd,
+        Menu,
+        Paragraph,
+        Span,
+        Text,
+    )
+
+    from sphinx_asciidoctrine.rest_serializer import ReSTSerializerVisitor
+
+    para = Paragraph(
+        inlines=[
+            Text("Math "),
+            InlineStem(variant="latexmath", value="x^2 + 1"),
+            Text(" and "),
+            InlineStem(variant="asciimath", value="sum_(i=1)^n i"),
+            Text(" pass "),
+            InlinePassthrough(value="RAW_TOKEN"),
+            Text(" img "),
+            InlineImage(target="badge.svg", alt="Build Badge"),
+            Text(" icon "),
+            Icon(target="heart", alt="Favorite"),
+            Text(" key "),
+            Kbd(keys=["Ctrl", "C"]),
+            Text(" btn "),
+            Button(label="Save"),
+            Text(" menu "),
+            Menu(menu="File", items=["Export", "PDF"]),
+            Text(" co "),
+            Callout(number=1),
+            Break(),
+            Text("next "),
+            Span(variant="superscript", inlines=[Text("2")]),
+            Span(variant="subscript", inlines=[Text("i")]),
+            Text(" "),
+            IndexTerm(
+                terms=["indexing"], variant="flow_double", inlines=[Text("indexing")]
+            ),
+            IndexTerm(terms=["AsciiDoc", "syntax"], variant="macro"),
+        ]
+    )
+    rest = ReSTSerializerVisitor().serialize(Document(blocks=[para]))
+    assert ":math:`x^2 + 1`" in rest
+    assert "``sum_(i=1)^n i``" in rest
+    assert "RAW_TOKEN" in rest
+    assert "|img_1|" in rest
+    assert ".. |img_1| image:: badge.svg" in rest
+    assert ":alt: Build Badge" in rest
+    assert "Favorite" in rest
+    assert ":kbd:`Ctrl+C`" in rest
+    assert ":guilabel:`Save`" in rest
+    assert ":menuselection:`File --> Export --> PDF`" in rest
+    assert "(1)" in rest
+    assert "\nnext " in rest
+    assert ":sup:`2`" in rest
+    assert ":sub:`i`" in rest
+    assert "indexing" in rest
+    assert ":index:`AsciiDoc; syntax`" in rest
+
+
+def test_rest_serializer_table_header_footer_and_rich_cells() -> None:
+    """visit_table emits :header-rows:, footer rows, and nested non-paragraph cell blocks."""
+    import docutils.core
+
+    docstring = """
+        Lead image:outer.png[Outer] text.
+
+        [%header,%footer]
+        |===
+        | Col A | Col B
+
+        | Plain cell
+        a|
+        * Item 1 image:inner.png[Inner]
+        * Item 2
+
+        | Total | 2
+        |===
+        """
+    doc = asciidocstring.parse(docstring)
+    rest = docstring_to_rest(doc)
+    assert ":header-rows: 1" in rest
+    assert "* - Col A" in rest
+    assert "* Item 1 |img_2|" in rest
+    assert "* Item 2" in rest
+    assert "* - Total" in rest
+    assert ".. |img_1| image:: outer.png" in rest
+    assert ".. |img_2| image:: inner.png" in rest
+    settings = {"warning_stream": None, "halt_level": 2}
+    docutils.core.publish_parts(rest, writer_name="html", settings_overrides=settings)

@@ -7,6 +7,13 @@ This project adheres to https://semver.org/spec/v2.0.0.html[Semantic Versioning]
 
 == Unreleased
 
+=== Fixed
+* **Docstring `[experimental]` Notices, Complete Inline/Table reST Serialization & Media HTML Hardening:**
+  - Emitted `[experimental]` / `:experimental:` warning notices in both `autodoc` (`docstring_to_rest()`) and `autodoc2` (`render_docstring_to_docutils()`).
+  - Implemented `ReSTSerializerVisitor.render_inline()` support for `InlineStem`, `InlinePassthrough`, `InlineImage` (with reST image substitutions), `Icon`, `Kbd`, `Button`, `Menu`, `Callout`, `Break`, `IndexTerm`, and `superscript`/`subscript` `Span`s instead of silently dropping them.
+  - Updated `ReSTSerializerVisitor.visit_table()` to partition rows via `Table.partition_rows()`, emit `:header-rows:` on `.. list-table::`, include footer rows, and recursively serialize non-paragraph AsciiDoc cell blocks (`a|`).
+  - Escaped `node.target` (`html.escape` + `--` neutralization) in `DocutilsRenderer.visit_audio()` and `visit_video()`, switched `visit_span()` to `node.roles`, and set `literal["language"]` in `visit_listing()` for Sphinx Pygments highlighting parity.
+
 === Changed
 * **AsciiDoctrine Phase 8 API Adoption**:
   - Updated `AsciiDocParser.parse()` and `asciidoc_to_docutils()` to use `parse_ast(..., loader=FsLoader(base_dir=base_dir, confined=...))` and `SemanticResolver(..., loader=..., base_dir=...).resolve(ast, in_place=True)` (replacing retired `parse_to_ast()`, `ASGResolver`, `.resolve_to_ast()`, and `safe_mode`).

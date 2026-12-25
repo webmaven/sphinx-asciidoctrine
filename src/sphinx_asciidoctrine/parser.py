@@ -103,6 +103,13 @@ def render_docstring_to_docutils(
             vm += nodes.paragraph("", note)
         document += vm
 
+    if doc.is_experimental:
+        warn_node = nodes.warning(classes=["experimental"])
+        warn_node += nodes.paragraph(
+            "", "Experimental: This API is experimental and subject to change."
+        )
+        document += warn_node
+
 
 class Parser(DocutilsParser):
     """

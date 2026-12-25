@@ -2,6 +2,7 @@
 Converts the AsciiDoc AST to a Docutils document tree.
 """
 
+import html
 import os
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -297,9 +298,7 @@ class DocutilsRenderer(NodeVisitor):
         creator = mapping.get(node.variant, nodes.inline)
         span_node = creator()
 
-        # Extract roles from attributes dict
-        roles_str = node.attributes.get("role", "")
-        roles = roles_str.split() if roles_str else []
+        roles = list(node.roles)
 
         # Apply roles as CSS classes
         if roles:
@@ -555,8 +554,10 @@ class DocutilsRenderer(NodeVisitor):
     def visit_listing(self, node: Listing) -> None:
         content = node.code
         literal = nodes.literal_block(content, content)
-        if "language" in node.attributes:
-            literal["classes"].append(node.attributes["language"])
+        lang = node.language or node.attributes.get("language")
+        if lang:
+            literal["language"] = lang
+            literal["classes"].append(lang)
         self.current_node += literal
 
     def visit_passthrough(self, node: Passthrough | InlinePassthrough) -> None:
@@ -683,15 +684,15 @@ class DocutilsRenderer(NodeVisitor):
         self.current_node += topic
 
     def visit_audio(self, node: Audio) -> None:
-        # Placeholder for audio
+        safe_target = html.escape(node.target, quote=True).replace("--", "&#45;&#45;")
         self.current_node += nodes.raw(
-            "", f"<!-- audio: {node.target} -->", format="html"
+            "", f"<!-- audio: {safe_target} -->", format="html"
         )
 
     def visit_video(self, node: Video) -> None:
-        # Placeholder for video
+        safe_target = html.escape(node.target, quote=True).replace("--", "&#45;&#45;")
         self.current_node += nodes.raw(
-            "", f"<!-- video: {node.target} -->", format="html"
+            "", f"<!-- video: {safe_target} -->", format="html"
         )
 
     def visit_sidebar(self, node: Sidebar) -> None:
