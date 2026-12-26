@@ -78,7 +78,6 @@ class AsciiDocParser(SphinxParser):
             asg = resolver.resolve(ast, in_place=True)
 
             if app is not None and hasattr(app, "emit"):
-                app.emit("asciidoc-ast-resolved", asg, docname)
                 app.emit("asciidoc-asg-resolved", asg, docname)
 
             renderer = DocutilsRenderer(document)
@@ -128,7 +127,6 @@ def setup(app: Any) -> dict[str, Any]:
 
         # Register Sphinx lifecycle events for AsciiDoc AST hooks
         app.add_event("asciidoc-ast-parsed")
-        app.add_event("asciidoc-ast-resolved")
         app.add_event("asciidoc-asg-resolved")
 
         app.add_source_suffix(".adoc", "asciidoc")

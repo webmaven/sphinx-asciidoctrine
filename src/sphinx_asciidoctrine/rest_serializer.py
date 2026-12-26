@@ -38,8 +38,18 @@ from asciidoctrine.nodes import (
     List as ASTList,
 )
 
+from sphinx_asciidoctrine.docstring_fields import (
+    is_semantic_or_lifecycle_block as is_semantic_or_lifecycle_block,
+)
+from sphinx_asciidoctrine.docstring_fields import (
+    iter_semantic_fields as iter_semantic_fields,
+)
+from sphinx_asciidoctrine.docstring_fields import (
+    iter_version_directives as iter_version_directives,
+)
+
 if TYPE_CHECKING:
-    from asciidocstring import AsciiDocStringDocument
+    from asciidocstring import AsciiDocstringDocument
 
 __all__ = [
     "ReSTSerializerVisitor",
@@ -48,138 +58,6 @@ __all__ = [
     "iter_semantic_fields",
     "iter_version_directives",
 ]
-
-_SEMANTIC_BLOCK_ROLES: frozenset[str] = frozenset(
-    {
-        "parameters",
-        "params",
-        "args",
-        "arguments",
-        "other_parameters",
-        "other parameters",
-        "returns",
-        "return",
-        "yields",
-        "yield",
-        "raises",
-        "raise",
-        "exceptions",
-        "except",
-        "receives",
-        "receive",
-        "warns",
-        "warn",
-        "warnings",
-        "attributes",
-        "attrs",
-    }
-)
-
-_LIFECYCLE_BLOCK_ROLES: frozenset[str] = frozenset(
-    {
-        "versionadded",
-        "versionchanged",
-        "deprecated",
-        "experimental",
-    }
-)
-
-_CONSUMED_ROLES: frozenset[str] = _SEMANTIC_BLOCK_ROLES | _LIFECYCLE_BLOCK_ROLES
-
-
-def is_semantic_or_lifecycle_block(node: Node) -> bool:
-    """Return True if *node* is a semantic or lifecycle block extracted by asciidocstring."""
-    for role in node.roles:
-        if role.strip().lower() in _CONSUMED_ROLES:
-            return True
-    attrs = node.attributes
-    style = attrs.get("style")
-    if isinstance(style, str) and style.strip().lower() in _CONSUMED_ROLES:
-        return True
-    for key in ("1", "role"):
-        val = attrs.get(key)
-        if isinstance(val, str) and val.strip().lower() in _CONSUMED_ROLES:
-            return True
-    if (
-        isinstance(node, Admonition)
-        and node.variant.strip().lower() in _LIFECYCLE_BLOCK_ROLES
-    ):
-        return True
-    for cand in _CONSUMED_ROLES:
-        if node.has_marker(cand):
-            return True
-    return False
-
-
-def iter_semantic_fields(doc: AsciiDocStringDocument) -> list[tuple[str, str]]:
-    """Build native Sphinx info-field ``(field_name, body)`` pairs from *doc*."""
-    fields: list[tuple[str, str]] = []
-
-    for param in doc.parameters:
-        fields.append((f"param {param.name}", param.description))
-        if param.type_name:
-            fields.append((f"type {param.name}", param.type_name))
-
-    for attr in doc.attributes:
-        fields.append((f"ivar {attr.name}", attr.description))
-        if attr.type_name:
-            fields.append((f"vartype {attr.name}", attr.type_name))
-
-    for rec in doc.receives:
-        body = (
-            f"({rec.type_name}) {rec.description}".strip()
-            if rec.type_name
-            else rec.description
-        )
-        fields.append(("receives", body))
-
-    for ret in doc.returns:
-        body = (
-            f"{ret.name}: {ret.description}".strip(": ")
-            if ret.name
-            else ret.description
-        )
-        fields.append(("returns", body))
-        if ret.type_name:
-            fields.append(("rtype", ret.type_name))
-
-    for yld in doc.yields:
-        body = (
-            f"{yld.name}: {yld.description}".strip(": ")
-            if yld.name
-            else yld.description
-        )
-        fields.append(("yields", body))
-        if yld.type_name and not doc.returns:
-            fields.append(("rtype", yld.type_name))
-
-    for exc in doc.raises:
-        fname = f"raises {exc.type_name}" if exc.type_name else "raises"
-        fields.append((fname, exc.description))
-
-    for warn in doc.warns:
-        fname = f"warns {warn.type_name}" if warn.type_name else "warns"
-        fields.append((fname, warn.description))
-
-    return fields
-
-
-def iter_version_directives(
-    doc: AsciiDocStringDocument,
-) -> list[tuple[str, str, str]]:
-    """Build Sphinx ``(directive, version, note)`` tuples from *doc* lifecycle models."""
-    directives: list[tuple[str, str, str]] = []
-    if doc.version_added is not None:
-        directives.append(
-            ("versionadded", doc.version_added.version, doc.version_added.note or "")
-        )
-    for vc in doc.version_changed:
-        directives.append(("versionchanged", vc.version, vc.note or ""))
-    if doc.deprecated is not None:
-        directives.append(
-            ("deprecated", doc.deprecated.version or "", doc.deprecated.reason or "")
-        )
-    return directives
 
 
 def _format_rest_field(name: str, body: str) -> str:
@@ -204,7 +82,7 @@ def _format_rest_directive(directive: str, version: str, note: str) -> str:
     return header + "\n" + "\n".join(body_lines) + "\n\n"
 
 
-def _render_lazy_narrative_to_rest(doc: AsciiDocStringDocument) -> str:
+def _render_lazy_narrative_to_rest(doc: AsciiDocstringDocument) -> str:
     """Render narrative and examples directly when *doc.has_ast* is False."""
     parts: list[str] = []
     narrative = doc.description or doc.summary
@@ -220,15 +98,15 @@ def _render_lazy_narrative_to_rest(doc: AsciiDocStringDocument) -> str:
     return "".join(parts)
 
 
-def docstring_to_rest(doc: AsciiDocStringDocument) -> str:
-    """Serialize a parsed `AsciiDocStringDocument` into reStructuredText.
+def docstring_to_rest(doc: AsciiDocstringDocument) -> str:
+    """Serialize a parsed `AsciiDocstringDocument` into reStructuredText.
 
     Emits narrative and non-semantic blocks from the AST (or directly from
     semantic models when the AST is lazy) followed by native Sphinx info-field
     lists and version directives.
 
     [parameters]
-    `doc` (AsciiDocStringDocument):: Parsed AsciiDoc docstring document.
+    `doc` (AsciiDocstringDocument):: Parsed AsciiDoc docstring document.
 
     [returns]
     `str`:: Sphinx-compatible reStructuredText string.

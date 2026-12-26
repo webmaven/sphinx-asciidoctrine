@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import re
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar
 
 import asciidocstring
 from docutils import nodes
@@ -9,29 +8,15 @@ from docutils.parsers import Parser as DocutilsParser
 from sphinx import addnodes
 from sphinx.util import logging as sphinx_logging
 
-from sphinx_asciidoctrine.docutils_backend import DocutilsRenderer
-from sphinx_asciidoctrine.rest_serializer import (
-    docstring_to_rest,
+from sphinx_asciidoctrine.docstring_fields import (
     is_semantic_or_lifecycle_block,
     iter_semantic_fields,
     iter_version_directives,
 )
+from sphinx_asciidoctrine.docutils_backend import DocutilsRenderer
+from sphinx_asciidoctrine.rest_serializer import docstring_to_rest
 
 logger = sphinx_logging.getLogger(__name__)
-
-_FOREIGN_SECTION_RE = re.compile(
-    r"^\s*(?:Args|Arguments|Parameters|Returns|Yields|Raises|Attributes|Examples"
-    r"|Notes?|Warnings?|See Also|References)"
-    r"\s*(?::|\r?\n\s*-{3,})",
-    re.MULTILINE,
-)
-
-
-def _detect_docstring_style(text: str) -> Literal["asciidoc", "auto"]:
-    """Use ``auto`` when Google/NumPy section headers are present, else ``asciidoc``."""
-    if _FOREIGN_SECTION_RE.search(text):
-        return "auto"
-    return "asciidoc"
 
 
 def translate_docstring_to_rest(
@@ -39,8 +24,7 @@ def translate_docstring_to_rest(
 ) -> tuple[str, Exception | None]:
     """Translate a docstring to reStructuredText, logging warnings on failure."""
     try:
-        style = _detect_docstring_style(inputstring)
-        return docstring_to_rest(asciidocstring.parse(inputstring, style=style)), None
+        return docstring_to_rest(asciidocstring.parse(inputstring)), None
     except Exception as exc:
         logger.warning(
             "AsciiDoc Docstring Error: %s",
@@ -60,9 +44,9 @@ class _DocstringDocutilsRenderer(DocutilsRenderer):
 
 
 def render_docstring_to_docutils(
-    doc: asciidocstring.AsciiDocStringDocument, document: nodes.document
+    doc: asciidocstring.AsciiDocstringDocument, document: nodes.document
 ) -> None:
-    """Render a parsed `AsciiDocStringDocument` directly into a Docutils document tree.
+    """Render a parsed `AsciiDocstringDocument` directly into a Docutils document tree.
 
     Renders general narrative and example blocks via `DocutilsRenderer` (or
     directly from semantic models when the AST is lazy) and emits native
@@ -123,8 +107,7 @@ class Parser(DocutilsParser):
     def parse(self, inputstring: str, document: Any) -> None:
         source_path = getattr(document, "attributes", {}).get("source", None)
         try:
-            style = _detect_docstring_style(inputstring)
-            doc = asciidocstring.parse(inputstring, style=style)
+            doc = asciidocstring.parse(inputstring)
             render_docstring_to_docutils(doc, document)
         except Exception as exc:
             logger.warning(

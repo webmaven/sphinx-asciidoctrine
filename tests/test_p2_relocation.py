@@ -56,7 +56,6 @@ def test_setup_registers_events_and_macro_handlers_config() -> None:
     app = MagicMock()
     setup(app)
     app.add_event.assert_any_call("asciidoc-ast-parsed")
-    app.add_event.assert_any_call("asciidoc-ast-resolved")
     app.add_event.assert_any_call("asciidoc-asg-resolved")
     app.add_config_value.assert_any_call("asciidoc_macro_handlers", {}, "env")
 
@@ -90,7 +89,6 @@ def test_asciidoc_parser_emits_events_and_runs_macro_handlers() -> None:
     event_names = [e[0] for e in emitted]
     assert event_names == [
         "asciidoc-ast-parsed",
-        "asciidoc-ast-resolved",
         "asciidoc-asg-resolved",
     ]
     assert emitted[0][2] == "guide/intro"
@@ -127,7 +125,6 @@ def test_asciidoc_parser_resolves_in_place_and_records_diagnostics(
     assert "Included line." in du_doc.astext()
     assert [e[0] for e in emitted] == [
         "asciidoc-ast-parsed",
-        "asciidoc-ast-resolved",
         "asciidoc-asg-resolved",
     ]
     ast_node = emitted[0][1]

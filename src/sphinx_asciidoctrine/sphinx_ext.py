@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from asciidoctrine.nodes import IndexTerm, Open, Paragraph
+from asciidoctrine.nodes import IndexTerm, Open, Paragraph, Ref
 from docutils import nodes
+from sphinx import addnodes
 
 __all__ = ["build_index_node", "build_toctree_node"]
 
 
-def build_toctree_node(node: Open) -> nodes.Node | None:
+def build_toctree_node(node: Open) -> nodes.Node:
     """
     Build a Sphinx `addnodes.toctree` node from a `[toctree]` open block.
 
@@ -18,13 +19,8 @@ def build_toctree_node(node: Open) -> nodes.Node | None:
 
     *Returns:*
 
-    A `sphinx.addnodes.toctree` node when Sphinx is installed, or `None` if unavailable.
+    A `sphinx.addnodes.toctree` node.
     """
-    try:
-        from sphinx import addnodes
-    except ImportError:
-        return None
-
     toctree = addnodes.toctree()
     try:
         maxdepth = int(node.attributes.get("maxdepth", 1))
@@ -41,10 +37,21 @@ def build_toctree_node(node: Open) -> nodes.Node | None:
     entries: list[tuple[str | None, str]] = []
     for block in node.blocks:
         if isinstance(block, Paragraph):
-            content = "".join(getattr(n, "value", "") for n in block.inlines)
-            for line in content.splitlines():
-                if line.strip():
-                    entries.append((None, line.strip()))
+            for inline in block.inlines:
+                if isinstance(inline, Ref) and inline.variant == "xref":
+                    target = inline.target.removesuffix(".adoc").removesuffix(
+                        ".asciidoc"
+                    )
+                    title = "".join(
+                        getattr(n, "value", "") for n in inline.inlines
+                    ).strip()
+                    entries.append((title or None, target))
+                    continue
+                val = getattr(inline, "value", "")
+                for line in val.splitlines():
+                    stripped = line.strip()
+                    if stripped:
+                        entries.append((None, stripped))
 
     toctree["entries"] = entries
     toctree["includefiles"] = [entry[1] for entry in entries]
@@ -52,7 +59,7 @@ def build_toctree_node(node: Open) -> nodes.Node | None:
     return toctree
 
 
-def build_index_node(node: IndexTerm) -> nodes.Node | None:
+def build_index_node(node: IndexTerm) -> nodes.Node:
     """
     Build a Sphinx `addnodes.index` node from an `IndexTerm` AST node.
 
@@ -62,13 +69,8 @@ def build_index_node(node: IndexTerm) -> nodes.Node | None:
 
     *Returns:*
 
-    A `sphinx.addnodes.index` node when Sphinx is installed, or `None` if unavailable.
+    A `sphinx.addnodes.index` node.
     """
-    try:
-        from sphinx import addnodes
-    except ImportError:
-        return None
-
     entry_text = ", ".join(node.terms)
     entry = ("single", entry_text, "", "", None)
     return addnodes.index(entries=[entry])

@@ -527,16 +527,10 @@ def test_page_break_conversion():
     assert document[1].astext() == "<!-- page break -->"
 
 
-def test_asciidoc_to_docutils_fallbacks():
-    # Test setting fallback when get_default_settings is not available
-    # We patch docutils.frontend to emulate get_default_settings missing
-    from unittest.mock import patch
-
-    with patch("docutils.frontend.get_default_settings", side_effect=ImportError):
-        # This will trigger the OptionParser fallback
-        doc = asciidoc_to_docutils("Some paragraph")
-        assert isinstance(doc, nodes.document)
-        assert doc[0].astext() == "Some paragraph"
+def test_asciidoc_to_docutils_basic_paragraph():
+    doc = asciidoc_to_docutils("Some paragraph")
+    assert isinstance(doc, nodes.document)
+    assert doc[0].astext() == "Some paragraph"
 
 
 def test_docutils_backend_additional_coverage():
@@ -642,22 +636,11 @@ def test_docutils_backend_additional_coverage():
     assert isinstance(verse_node, dnodes.block_quote)
     assert "verse" in verse_node["classes"]
 
-    # 11. Visit Open with Sphinx ImportError (Lines 556-558)
-    import builtins
+    # 11. Visit Open [toctree] emits Sphinx toctree node
+    from sphinx import addnodes
 
-    real_import = builtins.__import__
-
-    def _block_sphinx(name, *args, **kwargs):
-        if name == "sphinx" or name.startswith("sphinx."):
-            raise ImportError("No module named 'sphinx'")
-        return real_import(name, *args, **kwargs)
-
-    builtins.__import__ = _block_sphinx
-    try:
-        doc_no_sphinx = asciidoc_to_docutils("[style=toctree]\n~~~~\nintro\n~~~~")
-        assert isinstance(doc_no_sphinx[0], dnodes.container)
-    finally:
-        builtins.__import__ = real_import
+    doc_toctree = asciidoc_to_docutils("[style=toctree]\n~~~~\nintro\n~~~~")
+    assert isinstance(doc_toctree[0], addnodes.toctree)
 
     # 12. Visit Toc with title (Line 574)
     from asciidoctrine.nodes import Toc
@@ -1187,25 +1170,24 @@ def test_task_2_7_sphinx_ext_footnote_registry_and_push_parent():
     assert bad_toc_node is not None and bad_toc_node["maxdepth"] == 1
 
 
-def test_sphinx_ext_returns_none_without_sphinx(monkeypatch):
-    """build_toctree_node and build_index_node return None when sphinx is unavailable."""
+def test_sphinx_ext_toctree_preserves_explicit_xref_titles():
+    """Verify build_toctree_node preserves explicit xref titles as (title, target)."""
+    from asciidoctrine.nodes import Open, Paragraph, Ref, Text
 
-    import builtins
+    from sphinx_asciidoctrine.sphinx_ext import build_toctree_node
 
-    from asciidoctrine.nodes import IndexTerm, Open
-
-    from sphinx_asciidoctrine.sphinx_ext import build_index_node, build_toctree_node
-
-    real_import = builtins.__import__
-
-    def _block_sphinx(name, *args, **kwargs):
-        if name == "sphinx" or name.startswith("sphinx."):
-            raise ImportError("No module named 'sphinx'")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", _block_sphinx)
-    assert build_toctree_node(Open(blocks=[])) is None
-    assert build_index_node(IndexTerm(terms=["term"])) is None
+    para = Paragraph(
+        inlines=[
+            Ref(
+                variant="xref",
+                target="guide.adoc",
+                inlines=[Text(value="User Guide")],
+            )
+        ]
+    )
+    toctree = build_toctree_node(Open(blocks=[para]))
+    assert toctree["entries"] == [("User Guide", "guide")]
+    assert toctree["includefiles"] == ["guide"]
 
 
 def test_inline_image_and_icon_rendering():
@@ -1322,7 +1304,7 @@ def test_asciidoc_to_docutils_runs_semantic_resolver_and_macros():
     from asciidoctrine.nodes import Text
 
     def badge_macro(node, resolver):
-        return Text(f"[BADGE:{node.attributes.get('target')}]")
+        return Text(f"[BADGE:{node.target}]")
 
     source = (
         "= Doc\n"

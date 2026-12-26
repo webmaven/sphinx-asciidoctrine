@@ -534,8 +534,33 @@ class DocutilsRenderer(NodeVisitor):
         if node.variant == "link":
             link_node["refuri"] = target
         elif node.variant == "xref":
+            env = getattr(self.document.settings, "env", None)
+            if env is not None:
+                from sphinx import addnodes
+
+                reftype = (
+                    "doc"
+                    if (".adoc" in target or ".asciidoc" in target or "/" in target)
+                    else "ref"
+                )
+                reftarget = target.removesuffix(".adoc").removesuffix(".asciidoc")
+                pending = addnodes.pending_xref(
+                    "",
+                    refdomain="std",
+                    reftype=reftype,
+                    reftarget=reftarget,
+                    refexplicit=bool(node.inlines),
+                    refwarn=True,
+                )
+                with self._push_parent(pending, append=True):
+                    if node.inlines:
+                        for inline in node.inlines:
+                            self.visit(inline)
+                    else:
+                        self.current_node += nodes.Text(node.target)
+                return
             # If target looks like a filename without extension, assume .html for
-            # Sphinx/HTML
+            # standalone Docutils/HTML
             if "." not in target and "/" not in target:
                 target = target + ".html"
             else:
@@ -817,18 +842,9 @@ def asciidoc_to_docutils(
         macro_handlers=macro_handlers,
     )
 
-    try:
-        from docutils.frontend import get_default_settings
+    from docutils.frontend import get_default_settings
 
-        settings = get_default_settings()
-    except ImportError:
-        import warnings
-
-        from docutils.frontend import OptionParser
-
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", category=DeprecationWarning)
-            settings = OptionParser(components=()).get_default_values()
+    settings = get_default_settings()
     document = new_document("<string>", settings=settings)
 
     renderer = DocutilsRenderer(document)
