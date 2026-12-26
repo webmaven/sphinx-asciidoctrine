@@ -2,19 +2,31 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import asciidocstring
 
 if TYPE_CHECKING:
     from asciidocstring import AsciiDocstringDocument
-    from asciidoctrine.nodes import Node
+    from asciidoctrine.nodes import InlineNode, Node
 
 __all__ = [
+    "SemanticFieldSpec",
     "is_semantic_or_lifecycle_block",
     "iter_semantic_fields",
     "iter_version_directives",
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class SemanticFieldSpec:
+    """Structured Sphinx info-field specification preserving inline AST nodes."""
+
+    name: str
+    text: str
+    inlines: tuple[InlineNode, ...] = ()
+    prefix: str = ""
 
 
 def is_semantic_or_lifecycle_block(node: Node) -> bool:
@@ -22,55 +34,95 @@ def is_semantic_or_lifecycle_block(node: Node) -> bool:
     return asciidocstring.classify_block(node) is not None
 
 
-def iter_semantic_fields(doc: AsciiDocstringDocument) -> list[tuple[str, str]]:
-    """Build native Sphinx info-field ``(field_name, body)`` pairs from *doc*."""
-    fields: list[tuple[str, str]] = []
+def iter_semantic_fields(doc: AsciiDocstringDocument) -> list[SemanticFieldSpec]:
+    """Build native Sphinx info-field specs from *doc*, preserving ``description_inlines``."""
+    fields: list[SemanticFieldSpec] = []
 
     for param in doc.parameters:
-        fields.append((f"param {param.name}", param.description))
+        fields.append(
+            SemanticFieldSpec(
+                name=f"param {param.name}",
+                text=param.description,
+                inlines=param.description_inlines,
+            )
+        )
         if param.type_name:
-            fields.append((f"type {param.name}", param.type_name))
+            fields.append(
+                SemanticFieldSpec(name=f"type {param.name}", text=param.type_name)
+            )
 
     for attr in doc.attributes:
-        fields.append((f"ivar {attr.name}", attr.description))
+        fields.append(
+            SemanticFieldSpec(
+                name=f"ivar {attr.name}",
+                text=attr.description,
+                inlines=attr.description_inlines,
+            )
+        )
         if attr.type_name:
-            fields.append((f"vartype {attr.name}", attr.type_name))
+            fields.append(
+                SemanticFieldSpec(name=f"vartype {attr.name}", text=attr.type_name)
+            )
 
     for rec in doc.receives:
-        body = (
-            f"({rec.type_name}) {rec.description}".strip()
-            if rec.type_name
-            else rec.description
+        prefix = f"({rec.type_name}) " if rec.type_name else ""
+        body = f"{prefix}{rec.description}".strip()
+        fields.append(
+            SemanticFieldSpec(
+                name="receives",
+                text=body,
+                inlines=rec.description_inlines,
+                prefix=prefix if rec.description_inlines else "",
+            )
         )
-        fields.append(("receives", body))
 
     for ret in doc.returns:
-        body = (
-            f"{ret.name}: {ret.description}".strip(": ")
-            if ret.name
-            else ret.description
+        prefix = f"{ret.name}: " if ret.name else ""
+        body = f"{prefix}{ret.description}".strip(": ")
+        fields.append(
+            SemanticFieldSpec(
+                name="returns",
+                text=body,
+                inlines=ret.description_inlines,
+                prefix=prefix if ret.description_inlines else "",
+            )
         )
-        fields.append(("returns", body))
         if ret.type_name:
-            fields.append(("rtype", ret.type_name))
+            fields.append(SemanticFieldSpec(name="rtype", text=ret.type_name))
 
     for yld in doc.yields:
-        body = (
-            f"{yld.name}: {yld.description}".strip(": ")
-            if yld.name
-            else yld.description
+        prefix = f"{yld.name}: " if yld.name else ""
+        body = f"{prefix}{yld.description}".strip(": ")
+        fields.append(
+            SemanticFieldSpec(
+                name="yields",
+                text=body,
+                inlines=yld.description_inlines,
+                prefix=prefix if yld.description_inlines else "",
+            )
         )
-        fields.append(("yields", body))
         if yld.type_name and not doc.returns:
-            fields.append(("rtype", yld.type_name))
+            fields.append(SemanticFieldSpec(name="rtype", text=yld.type_name))
 
     for exc in doc.raises:
         fname = f"raises {exc.type_name}" if exc.type_name else "raises"
-        fields.append((fname, exc.description))
+        fields.append(
+            SemanticFieldSpec(
+                name=fname,
+                text=exc.description,
+                inlines=exc.description_inlines,
+            )
+        )
 
     for warn in doc.warns:
         fname = f"warns {warn.type_name}" if warn.type_name else "warns"
-        fields.append((fname, warn.description))
+        fields.append(
+            SemanticFieldSpec(
+                name=fname,
+                text=warn.description,
+                inlines=warn.description_inlines,
+            )
+        )
 
     return fields
 

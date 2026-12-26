@@ -434,7 +434,7 @@ def test_semantic_models_emit_native_sphinx_fields_without_duplication() -> None
     assert ":vartype precision: int" in rest
     assert ":returns: Computed quotient." in rest
     assert ":rtype: float" in rest
-    assert ":raises ZeroDivisionError: When b is zero." in rest
+    assert ":raises ZeroDivisionError: When ``b`` is zero." in rest
     assert ".. versionadded:: 1.0\n\n   Initial release." in rest
     # Ensure semantic description lists were not double-emitted
     assert rest.count("Numerator value.") == 1

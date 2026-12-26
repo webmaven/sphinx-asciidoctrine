@@ -8,6 +8,11 @@ This project adheres to https://semver.org/spec/v2.0.0.html[Semantic Versioning]
 == Unreleased
 
 === Fixed
+* **Custom Inline Macros (`extra_inline_macros`), Rich Docstring Fields, `ReSTSerializerVisitor` Parity & `SphinxDocutilsRenderer` Isolation:**
+  - Added shared `parse_and_resolve()` pipeline helper in `docutils_backend.py` forwarding `macro_handlers.keys()` into Pass-2 `extra_inline_macros` for both `AsciiDocParser` and `asciidoc_to_docutils()`.
+  - Added `SemanticFieldSpec` in `docstring_fields.py` preserving `description_inlines` for both `render_docstring_to_docutils()` and `docstring_to_rest()`, and replaced `_DocstringDocutilsRenderer` with `doc.narrative_blocks`.
+  - Updated `ReSTSerializerVisitor` to use `Listing.code`, `Listing.language`, and `Section.absolute_level`, added `visit_stem`, `visit_quote`, `visit_verse`, `visit_sidebar`, and `visit_collapsible`, and removed compatibility re-exports from `rest_serializer.__all__`.
+  - Isolated Sphinx-specific `addnodes` overrides (`pending_xref`, `toctree`, `index`) in `SphinxDocutilsRenderer(DocutilsRenderer)` inside `sphinx_ext.py`, keeping `DocutilsRenderer` 100% pure Docutils.
 * **Docstring `[experimental]` Notices, Complete Inline/Table reST Serialization & Media HTML Hardening:**
   - Emitted `[experimental]` / `:experimental:` warning notices in both `autodoc` (`docstring_to_rest()`) and `autodoc2` (`render_docstring_to_docutils()`).
   - Implemented `ReSTSerializerVisitor.render_inline()` support for `InlineStem`, `InlinePassthrough`, `InlineImage` (with reST image substitutions), `Icon`, `Kbd`, `Button`, `Menu`, `Callout`, `Break`, `IndexTerm`, and `superscript`/`subscript` `Span`s instead of silently dropping them.

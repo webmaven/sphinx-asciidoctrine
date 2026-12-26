@@ -6,7 +6,9 @@ from asciidoctrine.nodes import IndexTerm, Open, Paragraph, Ref
 from docutils import nodes
 from sphinx import addnodes
 
-__all__ = ["build_index_node", "build_toctree_node"]
+from .docutils_backend import DocutilsRenderer
+
+__all__ = ["SphinxDocutilsRenderer", "build_index_node", "build_toctree_node"]
 
 
 def build_toctree_node(node: Open) -> nodes.Node:
@@ -74,3 +76,49 @@ def build_index_node(node: IndexTerm) -> nodes.Node:
     entry_text = ", ".join(node.terms)
     entry = ("single", entry_text, "", "", None)
     return addnodes.index(entries=[entry])
+
+
+class SphinxDocutilsRenderer(DocutilsRenderer):
+    """Sphinx-aware ``DocutilsRenderer`` emitting ``sphinx.addnodes`` nodes."""
+
+    def visit_ref(self, node: Ref) -> None:
+        if node.variant == "xref":
+            env = getattr(self.document.settings, "env", None)
+            if env is not None:
+                target = node.target
+                reftype = (
+                    "doc"
+                    if (".adoc" in target or ".asciidoc" in target or "/" in target)
+                    else "ref"
+                )
+                reftarget = target.removesuffix(".adoc").removesuffix(".asciidoc")
+                pending = addnodes.pending_xref(
+                    "",
+                    refdomain="std",
+                    reftype=reftype,
+                    reftarget=reftarget,
+                    refexplicit=bool(node.inlines),
+                    refwarn=True,
+                )
+                with self._push_parent(pending, append=True):
+                    if node.inlines:
+                        for inline in node.inlines:
+                            self.visit(inline)
+                    else:
+                        self.current_node += nodes.Text(node.target)
+                return
+        super().visit_ref(node)
+
+    def visit_open(self, node: Open) -> None:
+        if node.attributes.get("style") == "toctree":
+            toctree = build_toctree_node(node)
+            if toctree is not None:
+                self.current_node += toctree
+                return
+        super().visit_open(node)
+
+    def visit_indexterm(self, node: IndexTerm) -> None:
+        idx = build_index_node(node)
+        if idx is not None:
+            self.current_node += idx
+        super().visit_indexterm(node)

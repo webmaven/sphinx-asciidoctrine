@@ -10,6 +10,7 @@ from asciidoctrine.nodes import (
     Break,
     Button,
     Callout,
+    Collapsible,
     DescriptionList,
     DescriptionListItem,
     Document,
@@ -27,25 +28,25 @@ from asciidoctrine.nodes import (
     NodeVisitor,
     Open,
     Paragraph,
+    Quote,
     Ref,
     Section,
+    Sidebar,
     Span,
+    Stem,
     Table,
     Text,
     ThematicBreak,
+    Verse,
 )
 from asciidoctrine.nodes import (
     List as ASTList,
 )
 
 from sphinx_asciidoctrine.docstring_fields import (
-    is_semantic_or_lifecycle_block as is_semantic_or_lifecycle_block,
-)
-from sphinx_asciidoctrine.docstring_fields import (
-    iter_semantic_fields as iter_semantic_fields,
-)
-from sphinx_asciidoctrine.docstring_fields import (
-    iter_version_directives as iter_version_directives,
+    is_semantic_or_lifecycle_block,
+    iter_semantic_fields,
+    iter_version_directives,
 )
 
 if TYPE_CHECKING:
@@ -54,9 +55,6 @@ if TYPE_CHECKING:
 __all__ = [
     "ReSTSerializerVisitor",
     "docstring_to_rest",
-    "is_semantic_or_lifecycle_block",
-    "iter_semantic_fields",
-    "iter_version_directives",
 ]
 
 
@@ -112,9 +110,13 @@ def docstring_to_rest(doc: AsciiDocstringDocument) -> str:
     `str`:: Sphinx-compatible reStructuredText string.
     """
     parts: list[str] = []
+    visitor = ReSTSerializerVisitor(skip_semantic_blocks=True)
     if doc.has_ast:
-        visitor = ReSTSerializerVisitor(skip_semantic_blocks=True)
-        body = visitor.serialize(doc.ast).strip()
+        narrative_doc = Document(blocks=list(doc.narrative_blocks))
+        narrative_doc.header = doc.ast.header
+        narrative_doc.title = doc.ast.title
+        narrative_doc.footnotes = doc.ast.footnotes
+        body = visitor.serialize(narrative_doc).strip()
         if body:
             parts.append(body + "\n\n")
     else:
@@ -124,7 +126,16 @@ def docstring_to_rest(doc: AsciiDocstringDocument) -> str:
 
     fields = iter_semantic_fields(doc)
     if fields:
-        parts.append("".join(_format_rest_field(n, b) for n, b in fields) + "\n")
+        rendered_fields: list[str] = []
+        for spec in fields:
+            if spec.inlines:
+                body_str = (
+                    f"{spec.prefix}{visitor._render_inlines(spec.inlines)}".strip()
+                )
+            else:
+                body_str = spec.text
+            rendered_fields.append(_format_rest_field(spec.name, body_str))
+        parts.append("".join(rendered_fields) + "\n")
 
     directives = iter_version_directives(doc)
     if directives:
@@ -300,7 +311,7 @@ class ReSTSerializerVisitor(NodeVisitor):
         """Render Section title with standard depth-based underline indicators."""
         if self._skip_semantic_blocks and is_semantic_or_lifecycle_block(node):
             return
-        level = node.level
+        level = node.absolute_level if node.absolute_level is not None else node.level
         # Underline character mapping: depth 0 is Document (=), depth 1 is Section (-)
         char_map = {0: "=", 1: "-", 2: "~", 3: "^"}
         underline_char = char_map.get(level, "-")
@@ -333,9 +344,9 @@ class ReSTSerializerVisitor(NodeVisitor):
 
     def visit_listing(self, node: Listing) -> None:
         """Render code block listing using Sphinx-standard code-block directives."""
-        lang = node.attributes.get("language", "python")
+        lang = node.language or node.attributes.get("language", "python")
 
-        content = node.plain_text
+        content = node.code
 
         indent = " " * self._indent_level
         self.output.append(f"{indent}.. code-block:: {lang}\n\n")
@@ -450,6 +461,71 @@ class ReSTSerializerVisitor(NodeVisitor):
         """Render thematic breaks (horizontal lines)."""
         indent = " " * self._indent_level
         self.output.append(f"{indent}----\n\n")
+
+    def visit_stem(self, node: Stem) -> None:
+        """Render block math/stem using reST ``.. math::`` directive."""
+        indent = " " * self._indent_level
+        body_indent = " " * (self._indent_level + 3)
+        content = "".join(n.plain_text for n in node.inlines).strip()
+        self.output.append(f"{indent}.. math::\n\n")
+        for line in content.splitlines():
+            self.output.append(f"{body_indent}{line}\n" if line.strip() else "\n")
+        self.output.append("\n")
+
+    def visit_quote(self, node: Quote) -> None:
+        """Render block quote as an indented reST block quote with optional attribution."""
+        old_indent = self._indent_level
+        self._indent_level += 3
+        for block in node.blocks:
+            self.visit(block)
+        attribution = node.attributes.get("attribution") or node.attributes.get("2")
+        if not attribution:
+            pos = node.attributes.get("positional")
+            if isinstance(pos, (list, tuple)) and len(pos) > 1:
+                attribution = pos[1]
+        if attribution:
+            indent = " " * self._indent_level
+            self.output.append(f"{indent}-- {attribution}\n\n")
+        self._indent_level = old_indent
+
+    def visit_verse(self, node: Verse) -> None:
+        """Render verse block as a reST line block preserving line breaks."""
+        indent = " " * self._indent_level
+        chunks: list[str] = []
+        for blk in node.blocks:
+            if isinstance(blk, Paragraph):
+                chunks.append(self._render_inlines(blk.inlines))
+            else:
+                chunks.append(blk.plain_text)
+        content = "\n".join(chunks)
+        for line in content.splitlines():
+            self.output.append(f"{indent}| {line}\n" if line else f"{indent}|\n")
+        self.output.append("\n")
+
+    def visit_sidebar(self, node: Sidebar) -> None:
+        """Render sidebar block using reST ``.. sidebar::`` directive."""
+        indent = " " * self._indent_level
+        title = node.title_text or ""
+        header = f"{indent}.. sidebar:: {title}".rstrip()
+        self.output.append(f"{header}\n\n")
+        old_indent = self._indent_level
+        self._indent_level += 3
+        for block in node.blocks:
+            self.visit(block)
+        self._indent_level = old_indent
+
+    def visit_collapsible(self, node: Collapsible) -> None:
+        """Render collapsible block as a reST container with optional rubric title."""
+        indent = " " * self._indent_level
+        self.output.append(f"{indent}.. container:: collapsible\n\n")
+        old_indent = self._indent_level
+        self._indent_level += 3
+        if node.title_text:
+            body_indent = " " * self._indent_level
+            self.output.append(f"{body_indent}.. rubric:: {node.title_text}\n\n")
+        for block in node.blocks:
+            self.visit(block)
+        self._indent_level = old_indent
 
     def _serialize_embedded_block(self, block: Node) -> str:
         """Serialize *block* into a temporary buffer while sharing document footnotes/images."""

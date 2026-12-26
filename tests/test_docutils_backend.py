@@ -493,7 +493,7 @@ This is an open block paragraph.
     assert isinstance(container_node, nodes.container)
     assert container_node[0].astext() == "This is an open block paragraph."
 
-    # Sphinx toctree
+    # Sphinx toctree (rendered via SphinxDocutilsRenderer)
     source_toctree = """
 [style=toctree,maxdepth=2,caption="My Table of Contents"]
 ~~~~
@@ -502,9 +502,16 @@ installation
 usage
 ~~~~
 """
-    doc_toctree = asciidoc_to_docutils(source_toctree)
-    toctree_node = doc_toctree[0]
+    from docutils.frontend import get_default_settings
+    from docutils.utils import new_document
     from sphinx import addnodes
+
+    from sphinx_asciidoctrine.docutils_backend import parse_and_resolve
+    from sphinx_asciidoctrine.sphinx_ext import SphinxDocutilsRenderer
+
+    doc_toctree = new_document("<string>", settings=get_default_settings())
+    SphinxDocutilsRenderer(doc_toctree).visit(parse_and_resolve(source_toctree))
+    toctree_node = doc_toctree[0]
 
     assert isinstance(toctree_node, addnodes.toctree)
     assert toctree_node["maxdepth"] == 2
@@ -636,10 +643,18 @@ def test_docutils_backend_additional_coverage():
     assert isinstance(verse_node, dnodes.block_quote)
     assert "verse" in verse_node["classes"]
 
-    # 11. Visit Open [toctree] emits Sphinx toctree node
+    # 11. Visit Open [toctree] emits Sphinx toctree node via SphinxDocutilsRenderer
+    from docutils.frontend import get_default_settings
+    from docutils.utils import new_document
     from sphinx import addnodes
 
-    doc_toctree = asciidoc_to_docutils("[style=toctree]\n~~~~\nintro\n~~~~")
+    from sphinx_asciidoctrine.docutils_backend import parse_and_resolve
+    from sphinx_asciidoctrine.sphinx_ext import SphinxDocutilsRenderer
+
+    doc_toctree = new_document("<string>", settings=get_default_settings())
+    SphinxDocutilsRenderer(doc_toctree).visit(
+        parse_and_resolve("[style=toctree]\n~~~~\nintro\n~~~~")
+    )
     assert isinstance(doc_toctree[0], addnodes.toctree)
 
     # 12. Visit Toc with title (Line 574)
@@ -792,13 +807,23 @@ def test_verse_attribution_rendering():
 
 
 def test_index_term_conversion():
+    from docutils.frontend import get_default_settings
+    from docutils.utils import new_document
+    from sphinx import addnodes
+
+    from sphinx_asciidoctrine.docutils_backend import parse_and_resolve
+    from sphinx_asciidoctrine.sphinx_ext import SphinxDocutilsRenderer
+
+    def _to_sphinx_doc(src: str) -> nodes.document:
+        doc = new_document("<string>", settings=get_default_settings())
+        SphinxDocutilsRenderer(doc).visit(parse_and_resolve(src))
+        return doc
 
     # 1. Macro variant
     source = "Some text indexterm:[primary, secondary, tertiary] rest of text."
-    document = asciidoc_to_docutils(source)
+    document = _to_sphinx_doc(source)
     para = document[0]
     assert isinstance(para, nodes.paragraph)
-    from sphinx import addnodes
 
     idx = para[1]
     assert isinstance(idx, addnodes.index)
@@ -806,7 +831,7 @@ def test_index_term_conversion():
 
     # 2. Flow double variant (visible term)
     source2 = "See ((single index entry)) inside paragraph."
-    document2 = asciidoc_to_docutils(source2)
+    document2 = _to_sphinx_doc(source2)
     para2 = document2[0]
     # Check that nodes.index node is inserted, followed by the text inline
     idx2 = para2[1]

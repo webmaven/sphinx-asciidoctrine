@@ -534,31 +534,6 @@ class DocutilsRenderer(NodeVisitor):
         if node.variant == "link":
             link_node["refuri"] = target
         elif node.variant == "xref":
-            env = getattr(self.document.settings, "env", None)
-            if env is not None:
-                from sphinx import addnodes
-
-                reftype = (
-                    "doc"
-                    if (".adoc" in target or ".asciidoc" in target or "/" in target)
-                    else "ref"
-                )
-                reftarget = target.removesuffix(".adoc").removesuffix(".asciidoc")
-                pending = addnodes.pending_xref(
-                    "",
-                    refdomain="std",
-                    reftype=reftype,
-                    reftarget=reftarget,
-                    refexplicit=bool(node.inlines),
-                    refwarn=True,
-                )
-                with self._push_parent(pending, append=True):
-                    if node.inlines:
-                        for inline in node.inlines:
-                            self.visit(inline)
-                    else:
-                        self.current_node += nodes.Text(node.target)
-                return
             # If target looks like a filename without extension, assume .html for
             # standalone Docutils/HTML
             if "." not in target and "/" not in target:
@@ -686,14 +661,6 @@ class DocutilsRenderer(NodeVisitor):
             self._append_attribution(bq, node.attribution, node.citetitle)
 
     def visit_open(self, node: Open) -> None:
-        if node.attributes.get("style") == "toctree":
-            from .sphinx_ext import build_toctree_node
-
-            toctree = build_toctree_node(node)
-            if toctree is not None:
-                self.current_node += toctree
-                return
-
         container = nodes.container()
         with self._push_parent(container, append=True):
             for block in node.blocks:
@@ -768,12 +735,6 @@ class DocutilsRenderer(NodeVisitor):
                 self.visit(block)
 
     def visit_indexterm(self, node: IndexTerm) -> None:
-        from .sphinx_ext import build_index_node
-
-        idx = build_index_node(node)
-        if idx is not None:
-            self.current_node += idx
-
         if node.variant == "flow_double":
             # For double parens, we also render the inline term text in-place
             for inline in node.inlines:
@@ -784,6 +745,47 @@ class DocutilsRenderer(NodeVisitor):
             self.document += nodes.raw("", node.head_content, format="html")
         if node.footer_content:
             self.document += nodes.raw("", node.footer_content, format="html")
+
+
+def parse_and_resolve(
+    source: str,
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
+    confined: bool = True,
+    loader: FileProvider | None = None,
+    macro_handlers: Mapping[str, MacroHandler] | None = None,
+    on_ast_parsed: Any = None,
+    on_asg_resolved: Any = None,
+) -> Document:
+    """Shared two-step AsciiDoc parse + semantic resolution pipeline.
+
+    Forwards ``macro_handlers.keys()`` into Pass-2 ``extra_inline_macros`` so custom
+    inline macros parse as ``ExtensionInline`` before ``SemanticResolver.resolve()``.
+    """
+    from asciidoctrine import FsLoader, SemanticResolver, parse_ast
+
+    effective_loader = (
+        loader if loader is not None else FsLoader(base_dir=base_dir, confined=confined)
+    )
+    extra_inline_macros = tuple(macro_handlers) if macro_handlers else None
+    ast = parse_ast(
+        source,
+        base_dir=base_dir,
+        loader=effective_loader,
+        extra_inline_macros=extra_inline_macros,
+    )
+    if on_ast_parsed is not None:
+        on_ast_parsed(ast)
+
+    resolver = SemanticResolver(
+        macro_handlers=macro_handlers,
+        loader=effective_loader,
+        base_dir=getattr(ast, "base_dir", base_dir),
+    )
+    asg = resolver.resolve(ast, in_place=True)
+    if on_asg_resolved is not None:
+        on_asg_resolved(asg)
+    return asg
 
 
 def asciidoc_to_docutils(
@@ -816,7 +818,7 @@ def asciidoc_to_docutils(
 
     *Notes:*
 
-    This function runs `asciidoctrine.parse()` (full AST parsing + `SemanticResolver` resolution,
+    This function runs `parse_and_resolve()` (full AST parsing + `SemanticResolver` resolution,
     including attributes, footnotes, cross-references, custom macros, and docinfo metadata) and
     walks the resolved `Document` with `DocutilsRenderer` to produce standard Docutils nodes.
 
@@ -830,15 +832,11 @@ def asciidoc_to_docutils(
     assert len(document.children) > 0
     ----
     """
-    from asciidoctrine import FsLoader, parse
-
-    effective_loader = (
-        loader if loader is not None else FsLoader(base_dir=base_dir, confined=confined)
-    )
-    asg = parse(
+    asg = parse_and_resolve(
         source,
         base_dir=base_dir,
-        loader=effective_loader,
+        confined=confined,
+        loader=loader,
         macro_handlers=macro_handlers,
     )
 

@@ -31,7 +31,7 @@ def test_malformed_adoc_emits_sphinx_warning(
     doc = _make_document("broken.adoc")
     parser = AsciiDocParser()
     with (
-        patch("sphinx_asciidoctrine.parse_ast", side_effect=ValueError("bad syntax")),
+        patch("asciidoctrine.parse_ast", side_effect=ValueError("bad syntax")),
         caplog.at_level(logging.WARNING, logger="sphinx.sphinx_asciidoctrine"),
     ):
         parser.parse("== broken", doc)

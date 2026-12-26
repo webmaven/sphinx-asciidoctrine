@@ -3,13 +3,17 @@ from __future__ import annotations
 import os
 from typing import Any, ClassVar
 
-from asciidoctrine import FsLoader, SemanticResolver, parse_ast
+from asciidoctrine import FsLoader
 from docutils import nodes
 from sphinx.errors import ExtensionError
 from sphinx.parsers import Parser as SphinxParser
 from sphinx.util import logging as sphinx_logging
 
-from sphinx_asciidoctrine.docutils_backend import DocutilsRenderer, asciidoc_to_docutils
+from sphinx_asciidoctrine.docutils_backend import (
+    DocutilsRenderer,
+    asciidoc_to_docutils,
+    parse_and_resolve,
+)
 from sphinx_asciidoctrine.parser import (
     Parser,
     render_docstring_to_docutils,
@@ -19,6 +23,7 @@ from sphinx_asciidoctrine.rest_serializer import (
     ReSTSerializerVisitor,
     docstring_to_rest,
 )
+from sphinx_asciidoctrine.sphinx_ext import SphinxDocutilsRenderer
 
 __version__ = "0.2.0a1"
 __all__ = [
@@ -66,21 +71,28 @@ class AsciiDocParser(SphinxParser):
 
         try:
             loader = FsLoader(base_dir=confinement_root, confined=not allow_unconfined)
-            ast = parse_ast(inputstring, base_dir=base_dir, loader=loader)
-            if app is not None and hasattr(app, "emit"):
-                app.emit("asciidoc-ast-parsed", ast, docname)
-
-            resolver = SemanticResolver(
-                macro_handlers=macro_handlers,
+            asg = parse_and_resolve(
+                inputstring,
+                base_dir=base_dir,
                 loader=loader,
-                base_dir=getattr(ast, "base_dir", base_dir),
+                macro_handlers=macro_handlers,
+                on_ast_parsed=(
+                    (lambda ast: app.emit("asciidoc-ast-parsed", ast, docname))
+                    if app is not None and hasattr(app, "emit")
+                    else None
+                ),
+                on_asg_resolved=(
+                    (
+                        lambda resolved: app.emit(
+                            "asciidoc-asg-resolved", resolved, docname
+                        )
+                    )
+                    if app is not None and hasattr(app, "emit")
+                    else None
+                ),
             )
-            asg = resolver.resolve(ast, in_place=True)
 
-            if app is not None and hasattr(app, "emit"):
-                app.emit("asciidoc-asg-resolved", asg, docname)
-
-            renderer = DocutilsRenderer(document)
+            renderer = SphinxDocutilsRenderer(document)
             renderer.visit(asg)
         except Exception as e:
             logger.warning("AsciiDoc Parse Error: %s", e, location=source_path)
