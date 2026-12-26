@@ -69,6 +69,12 @@ from asciidoctrine.resolver import MacroHandler
 from docutils import nodes
 from docutils.utils import new_document
 
+__all__ = [
+    "DocutilsRenderer",
+    "asciidoc_to_docutils",
+    "parse_and_resolve",
+]
+
 
 class DocutilsRenderer(NodeVisitor):
     """

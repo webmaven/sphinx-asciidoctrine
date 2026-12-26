@@ -15,6 +15,12 @@ from sphinx_asciidoctrine.docstring_fields import (
 from sphinx_asciidoctrine.rest_serializer import docstring_to_rest
 from sphinx_asciidoctrine.sphinx_ext import SphinxDocutilsRenderer
 
+__all__ = [
+    "Parser",
+    "render_docstring_to_docutils",
+    "translate_docstring_to_rest",
+]
+
 logger = sphinx_logging.getLogger(__name__)
 
 

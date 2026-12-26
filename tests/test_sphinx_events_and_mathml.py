@@ -1,4 +1,4 @@
-"""Tests for Phase 5 Task 5.1 relocation, AsciiMath MathML, events, and macro_handlers."""
+"""Tests for AsciiMath MathML rendering, Sphinx AST/ASG events, and macro handlers."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""P0 remediation tests for sphinx-asciidoctrine (sphinx-asciidoctrine#16)."""
+"""Tests for Sphinx diagnostic warnings and top-level public exports."""
 
 from __future__ import annotations
 

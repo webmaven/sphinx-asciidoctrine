@@ -20,6 +20,7 @@ This project adheres to https://semver.org/spec/v2.0.0.html[Semantic Versioning]
   - Escaped `node.target` (`html.escape` + `--` neutralization) in `DocutilsRenderer.visit_audio()` and `visit_video()`, switched `visit_span()` to `node.roles`, and set `literal["language"]` in `visit_listing()` for Sphinx Pygments highlighting parity.
 
 === Changed
+* **PEP 639 License Metadata, Submodule `__all__` Exports & Evergreen Test Names:** Adopted PEP 639 SPDX `license = "Apache-2.0"` metadata in `pyproject.toml`, declared explicit `__all__` in `docutils_backend.py` and `parser.py`, and renamed `test_p0_remediation.py` / `test_p2_relocation.py` and `test_task_*` functions to evergreen domain names.
 * **AsciiDoctrine Phase 8 API Adoption**:
   - Updated `AsciiDocParser.parse()` and `asciidoc_to_docutils()` to use `parse_ast(..., loader=FsLoader(base_dir=base_dir, confined=...))` and `SemanticResolver(..., loader=..., base_dir=...).resolve(ast, in_place=True)` (replacing retired `parse_to_ast()`, `ASGResolver`, `.resolve_to_ast()`, and `safe_mode`).
   - Typed `DocutilsRenderer.visit_image()` for `Image | InlineImage`, added `DocutilsRenderer.visit_icon()` for `Icon`, and typed `DocutilsRenderer.visit_passthrough()` for `Passthrough | InlinePassthrough`.

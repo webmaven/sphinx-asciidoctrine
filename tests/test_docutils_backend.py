@@ -1140,8 +1140,8 @@ def test_docutils_absence_of_absolute_level_preserves_behaviour():
     assert sec[0].astext() == "Hello Section"
 
 
-def test_task_2_7_sphinx_ext_footnote_registry_and_push_parent():
-    """Task 2.7: sphinx_ext builders, FootnoteRegistry, and _push_parent context manager."""
+def test_sphinx_ext_footnote_registry_and_push_parent():
+    """Verify sphinx_ext builders, FootnoteRegistry, and _push_parent context manager."""
     from asciidoctrine.footnotes import FootnoteRegistry
     from asciidoctrine.nodes import IndexTerm, Open, Paragraph, Text
     from docutils import nodes as dnodes
