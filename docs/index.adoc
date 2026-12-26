@@ -94,6 +94,28 @@ autodoc2_docstring_parser_regexes = [
 ]
 ----
 
+=== Tables and numbered lists in docstrings
+
+When AsciiDoc docstring processing is enabled for `sphinx.ext.autodoc`, simple tables are translated into reStructuredText `list-table` directives. Ordered lists retain their numbering.
+For example:
+
+[source,python]
+----
+def export_report() -> None:
+    """
+    Export a report.
+
+    .Output formats
+    |===
+    | PDF  | .pdf
+    | HTML | .html
+    |===
+
+    . Choose a format.
+    . Save the report.
+    """
+----
+
 == Architecture & Design
 
 Sphinx-AsciiDoctrine acts as a bridge adapter connecting the Sphinx/Docutils documentation building ecosystem with `asciidoctrine` and `asciidocstring`.

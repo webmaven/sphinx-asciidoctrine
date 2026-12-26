@@ -1,6 +1,8 @@
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 from docutils.frontend import get_default_settings
 from docutils.parsers.rst import Parser as RstParser
@@ -146,3 +148,83 @@ Welcome to Test Docs
         finally:
             if str(source_dir) in sys.path:
                 sys.path.remove(str(source_dir))
+
+
+def test_autodoc_table_and_ordered_list_integration(tmp_path: Path) -> None:
+    """Verify tables and numbered lists through the Sphinx autodoc pipeline."""
+    source_dir = tmp_path / "source"
+    build_dir = tmp_path / "build"
+    source_dir.mkdir()
+    (source_dir / "report.py").write_text(
+        '''
+def export_report() -> None:
+    """
+    Export a report.
+
+    .Output formats
+    |===
+    | PDF  | .pdf
+    | HTML | .html
+    |===
+
+    . Choose a format.
+    . Save the report.
+    """
+''',
+        encoding="utf-8",
+    )
+    (source_dir / "conf.py").write_text(
+        """
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+extensions = ["sphinx.ext.autodoc", "sphinx_asciidoctrine"]
+""",
+        encoding="utf-8",
+    )
+    (source_dir / "index.rst").write_text(
+        "Report API\n==========\n\n.. autofunction:: report.export_report\n",
+        encoding="utf-8",
+    )
+
+    # A fresh process avoids duplicate Sphinx registrations from earlier tests.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "sphinx",
+            "-W",
+            "-b",
+            "xml",
+            str(source_dir),
+            str(build_dir),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    # Inspect the rendered docstring's structure, not just its text.
+    document = ElementTree.parse(build_dir / "index.xml")
+    content = document.find(".//desc_content")
+    assert content is not None
+    table = content.find("table")
+    assert table is not None
+    assert table.findtext("title") == "Output formats"
+    assert [
+        [entry.findtext("paragraph") for entry in row.findall("entry")]
+        for row in table.findall(".//row")
+    ] == [["PDF", ".pdf"], ["HTML", ".html"]]
+
+    ordered_list = content.find("enumerated_list")
+    assert ordered_list is not None
+    assert ordered_list.get("enumtype") == "arabic"
+    assert ordered_list.get("start", "1") == "1"
+    assert [
+        item.findtext("paragraph") for item in ordered_list.findall("list_item")
+    ] == [
+        "Choose a format.",
+        "Save the report.",
+    ]
