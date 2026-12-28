@@ -8,8 +8,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-from asciidoctrine.footnotes import FootnoteEntry, FootnoteRegistry
-from asciidoctrine.loader import FileProvider
+from asciidoctrine import FileProvider, FootnoteEntry, FootnoteRegistry, MacroHandler
 from asciidoctrine.nodes import (
     Admonition,
     AttributeEntry,
@@ -65,7 +64,6 @@ from asciidoctrine.nodes import (
 from asciidoctrine.nodes import (
     List as ASTList,
 )
-from asciidoctrine.resolver import MacroHandler
 from docutils import nodes
 from docutils.utils import new_document
 

@@ -1142,7 +1142,7 @@ def test_docutils_absence_of_absolute_level_preserves_behaviour():
 
 def test_sphinx_ext_footnote_registry_and_push_parent():
     """Verify sphinx_ext builders, FootnoteRegistry, and _push_parent context manager."""
-    from asciidoctrine.footnotes import FootnoteRegistry
+    from asciidoctrine import FootnoteRegistry
     from asciidoctrine.nodes import IndexTerm, Open, Paragraph, Text
     from docutils import nodes as dnodes
     from docutils.utils import new_document
@@ -1279,8 +1279,7 @@ def test_table_sections_header_body_footer():
 
 def test_typed_footnote_entry_fields():
     """Verify DocutilsRenderer uses typed FootnoteEntry (id, index, inlines, text)."""
-    from asciidoctrine import parse_ast
-    from asciidoctrine.footnotes import FootnoteEntry
+    from asciidoctrine import FootnoteEntry, parse_ast
     from docutils.utils import new_document
 
     from sphinx_asciidoctrine.docutils_backend import DocutilsRenderer
